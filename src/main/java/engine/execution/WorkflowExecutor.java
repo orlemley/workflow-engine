@@ -1,0 +1,95 @@
+package engine.execution;
+
+import engine.task.TaskRegistry;
+import engine.workflow.Workflow;
+import engine.compilation.ExecutionPlan;
+import engine.task.TaskContext;
+import engine.workflow.TaskDefinition;
+import engine.task.WorkflowTask;
+import java.util.ArrayList;
+import java.util.List;
+
+public class WorkflowExecutor {
+    private final TaskRegistry taskRegistry;
+    private final TaskExecutor taskExecutor;
+
+    public WorkflowExecutor(TaskRegistry taskRegistry, TaskExecutor taskExecutor) {
+        if (taskRegistry == null) {
+            throw new IllegalArgumentException("Task registry cannot be null");
+        }
+
+        this.taskRegistry = taskRegistry;
+        this.taskExecutor = taskExecutor;
+    }
+
+    public WorkflowExecutionResult execute(ExecutionPlan executionPlan) {
+        if (executionPlan ==  null) {
+            throw new IllegalArgumentException("Execution planner cannot be null");
+        }
+
+        if (executionPlan.getWorkflow() == null) {
+            throw new IllegalArgumentException("Workflow cannot be null");
+        }
+
+        Workflow workflow = executionPlan.getWorkflow();
+        TaskContext context = new TaskContext();
+        List<TaskExecutionResult> taskExecutionResults = new ArrayList<>();
+        List<String> executionOrder = executionPlan.getExecutionOrder();
+
+        for (String taskId : executionOrder) {
+            TaskDefinition definition = workflow.getTaskDefinitions().get(taskId);
+
+            if (definition == null) {
+                taskExecutionResults.add(TaskExecutionResult.failed(taskId, 1, "No task definition found."));
+                return new WorkflowExecutionResult(
+                        workflow.getId(),
+                        WorkflowStatus.FAILED,
+                        taskExecutionResults
+                );
+            }
+
+            WorkflowTask task = taskRegistry.createTask(definition);
+            TaskExecutionResult result = taskExecutor.execute(taskId, task, context, definition.getRetryPolicy());
+            taskExecutionResults.add(result);
+
+            if (result.getStatus() == TaskStatus.SUCCESS) {
+                context.putOutput(taskId, result.getOutput());
+            } else if (result.getStatus() == TaskStatus.CANCELLED) {
+                addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because workflow execution was cancelled");
+                return new WorkflowExecutionResult(
+                        workflow.getId(),
+                        WorkflowStatus.CANCELLED,
+                        taskExecutionResults
+                );
+            } else {
+                addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because task '" + taskId + "' failed");
+                return new WorkflowExecutionResult(
+                        workflow.getId(),
+                        WorkflowStatus.FAILED,
+                        taskExecutionResults
+                );
+            }
+        }
+
+        return new WorkflowExecutionResult(
+                workflow.getId(),
+                WorkflowStatus.SUCCESS,
+                taskExecutionResults
+        );
+    }
+
+    private void addSkippedTasks(List<String> executionOrder, List<TaskExecutionResult> taskExecutionResults, String stoppedTaskId, String message) {
+        boolean pastStoppedTaskId = false;
+
+        for (String taskId : executionOrder) {
+            if (taskId.equals(stoppedTaskId)) {
+                pastStoppedTaskId = true;
+                continue;
+            }
+
+            if (pastStoppedTaskId) {
+                taskExecutionResults.add(TaskExecutionResult.skipped(taskId, message));
+            }
+        }
+    }
+}
