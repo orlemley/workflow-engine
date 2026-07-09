@@ -1,0 +1,43 @@
+{
+  "id": "retry-example",
+  "tasks": [
+    {
+      "id": "task-1",
+      "type": "print.message",
+      "config": {
+        "message": "Starting workflow"
+      }
+    },
+    {
+      "id": "task-2",
+      "type": "fail-then-succeed",
+      "retryPolicy": {
+        "strategy": "fixed-delay",
+        "maxAttempts": 3,
+        "initialDelayMs": 0
+      },
+      "config": {
+        "failuresBeforeSuccess": 2,
+        "successMessage": "Success",
+        "failureMessage": "Failure"
+      }
+    },
+    {
+      "id": "task-3",
+      "type": "print.message",
+      "config": {
+        "message": "Workflow finished"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "task-1",
+      "to": "task-2"
+    },
+    {
+      "from": "task-2",
+      "to": "task-3"
+    }
+  ]
+}
