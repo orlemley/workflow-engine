@@ -3,6 +3,7 @@ package engine.execution;
 import engine.task.TaskResult;
 import engine.task.WorkflowTask;
 import engine.task.TaskContext;
+import engine.policy.RetryPolicy;
 
 public class TaskExecutor {
     public TaskExecutionResult execute(String taskId, WorkflowTask task, TaskContext context, RetryPolicy retryPolicy) {
@@ -69,9 +70,9 @@ public class TaskExecutor {
             case NONE:
                 return 0;
             case FIXED_DELAY:
-                return retryPolicy.getInitialDelayMillis();
+                return retryPolicy.getInitialDelayMs();
             case EXPONENTIAL_BACKOFF:
-                return (long) (retryPolicy.getInitialDelayMillis() * Math.pow(2, attempt - 1));
+                return (long) (retryPolicy.getInitialDelayMs() * Math.pow(2, attempt - 1));
             default:
                 throw new IllegalArgumentException("Retry policy must contain a valid retry strategy");
         }

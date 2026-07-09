@@ -2,7 +2,7 @@ package engine.workflow;
 
 import java.util.Map;
 
-import engine.execution.RetryPolicy;
+import engine.policy.RetryPolicy;
 
 public class TaskDefinition {
     private final String id;
