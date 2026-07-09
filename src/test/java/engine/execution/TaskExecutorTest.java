@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import engine.task.TaskContext;
 import engine.task.TaskResult;
 import engine.task.WorkflowTask;
+import engine.policy.RetryPolicy;
 
 class TaskExecutorTest {
 

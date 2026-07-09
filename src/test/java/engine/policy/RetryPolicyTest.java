@@ -1,4 +1,4 @@
-package engine.execution;
+package engine.policy;
 
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -10,7 +10,7 @@ public class RetryPolicyTest {
 
         assertEquals(RetryStrategy.NONE, policy.getStrategy());
         assertEquals(1, policy.getMaxAttempts());
-        assertEquals(0, policy.getInitialDelayMillis());
+        assertEquals(0, policy.getInitialDelayMs());
     }
 
     @Test
@@ -19,7 +19,7 @@ public class RetryPolicyTest {
 
         assertEquals(RetryStrategy.FIXED_DELAY, policy.getStrategy());
         assertEquals(3, policy.getMaxAttempts());
-        assertEquals(1000, policy.getInitialDelayMillis());
+        assertEquals(1000, policy.getInitialDelayMs());
     }
 
     @Test
@@ -28,7 +28,7 @@ public class RetryPolicyTest {
 
         assertEquals(RetryStrategy.EXPONENTIAL_BACKOFF, policy.getStrategy());
         assertEquals(3, policy.getMaxAttempts());
-        assertEquals(1000, policy.getInitialDelayMillis());
+        assertEquals(1000, policy.getInitialDelayMs());
     }
 
     @Test
