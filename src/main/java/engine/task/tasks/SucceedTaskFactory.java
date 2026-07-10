@@ -1,5 +1,6 @@
 package engine.task.tasks;
 
+import engine.task.ConfigErrors;
 import engine.task.TaskFactory;
 import engine.task.WorkflowTask;
 import engine.workflow.TaskDefinition;
@@ -14,11 +15,13 @@ public class SucceedTaskFactory implements TaskFactory {
         Object rawOutput = config.get("output");
 
         if (!(rawOutput instanceof String)) {
-            throw new IllegalArgumentException("Task '" + definition.getId() + "' requires a string config field named 'output'");
+            throw new IllegalArgumentException(ConfigErrors.wrongValueTypeMessage(definition.getId(), "string", "output"));
         }
 
         String output = (String) rawOutput;
 
-        return new SucceedTask(output);
+        String message = "Successfully ran with output " + output;
+
+        return new SucceedTask(output, message);
     }
 }

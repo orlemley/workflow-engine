@@ -14,6 +14,6 @@ public class PrintMessageTask implements WorkflowTask {
     @Override
     public TaskResult execute(TaskContext context) {
         System.out.println(message);
-        return TaskResult.success(null);
+        return TaskResult.success(null, null);
     }
 }

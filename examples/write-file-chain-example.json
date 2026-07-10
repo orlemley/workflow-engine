@@ -1,0 +1,61 @@
+{
+  "id": "write-file-example",
+  "tasks": [
+    {
+      "id": "task-1",
+      "type": "print.message",
+      "config": {
+        "message": "Starting workflow"
+      }
+    },
+    {
+      "id": "task-2",
+      "type": "file.write",
+      "retryPolicy": {
+        "strategy": "fixed-delay",
+        "maxAttempts": 2,
+        "initialDelayMs": 1000
+      },
+      "config": {
+        "path": "task-products/write-file-chain-example-1.txt",
+        "text": "Write file example text",
+        "mode": "write"
+      }
+    },
+    {
+      "id": "task-3",
+      "type": "file.write",
+      "retryPolicy": {
+        "strategy": "fixed-delay",
+        "maxAttempts": 2,
+        "initialDelayMs": 1000
+      },
+      "config": {
+        "path": "{{task-2.output}}",
+        "text": "The previous task wrote {{task-2.output}}",
+        "mode": "append"
+      }
+    },
+    {
+      "id": "task-4",
+      "type": "print.message",
+      "config": {
+        "message": "Workflow finished"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "task-1",
+      "to": "task-2"
+    },
+    {
+      "from": "task-2",
+      "to": "task-3"
+    },
+    {
+      "from": "task-3",
+      "to": "task-4"
+    }
+  ]
+}

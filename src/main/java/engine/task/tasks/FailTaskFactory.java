@@ -1,5 +1,6 @@
 package engine.task.tasks;
 
+import engine.task.ConfigErrors;
 import engine.task.TaskFactory;
 import engine.task.WorkflowTask;
 import engine.workflow.TaskDefinition;
@@ -14,7 +15,7 @@ public class FailTaskFactory implements TaskFactory {
         Object rawMessage = config.get("message");
 
         if (!(rawMessage instanceof String)) {
-            throw new IllegalArgumentException("Task '" + definition.getId() + "' requires a string config field named 'message'");
+            throw new IllegalArgumentException(ConfigErrors.wrongValueTypeMessage(definition.getId(), "string", "message"));
         }
 
         String message = (String) rawMessage;

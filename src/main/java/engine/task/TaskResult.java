@@ -11,8 +11,8 @@ public class TaskResult {
         this.message = message;
     }
 
-    public static TaskResult success(Object output) {
-        return new TaskResult(true, output, null);
+    public static TaskResult success(Object output, String message) {
+        return new TaskResult(true, output, message);
     }
 
     public static TaskResult failure(String message) {

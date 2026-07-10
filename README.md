@@ -9,6 +9,7 @@ The project supports:
 - Topological sorting
 - Built-in task types
 - Retry policies
+- Tasks utilizing previous tasks' outputs
 - Workflow execution results
 - A simple command-line interface
 
@@ -229,6 +230,23 @@ Example:
   "strategy": "fixed-delay",
   "maxAttempts": 3,
   "initialDelayMs": 1000
+}
+```
+
+---
+
+## Using Outputs at Runtime
+
+Task config fields can include the outputs of previous tasks in the same workflow.
+
+To put a previous task's output into a config field, use {{<task-id>.output}} inside a string.
+
+Example:
+
+```text
+config: {
+    "path": "{{task-2.output}}",
+    "text": "Task 1's output was {{task-1.output}}"
 }
 ```
 

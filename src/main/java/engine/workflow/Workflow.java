@@ -26,13 +26,13 @@ public class Workflow {
             throw new IllegalArgumentException("Task definition cannot be null");
         }
 
-        if (taskDefinitions.containsKey(taskDefinition.getId())) {
-            throw new IllegalArgumentException(
-                    "Duplicate task id: " + taskDefinition.getId()
-            );
+        String taskId = taskDefinition.getId();
+
+        if (taskDefinitions.containsKey(taskId)) {
+            throw new IllegalArgumentException("Duplicate task id: " + taskId);
         }
 
-        taskDefinitions.put(taskDefinition.getId(), taskDefinition);
+        taskDefinitions.put(taskId, taskDefinition);
     }
 
     public void addDependency(String fromTaskId, String toTaskId) {

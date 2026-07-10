@@ -27,7 +27,7 @@ public class FailThenSucceedTask implements WorkflowTask {
             return TaskResult.failure(failureMessage);
         } else {
             System.out.println(successMessage);
-            return TaskResult.success(null);
+            return TaskResult.success(null, successMessage);
         }
     }
 }

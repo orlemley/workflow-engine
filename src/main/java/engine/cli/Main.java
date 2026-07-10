@@ -5,6 +5,7 @@ import engine.compilation.ExecutionPlan;
 import engine.compilation.WorkflowCompiler;
 import engine.execution.*;
 import engine.graph.TopologicalSorter;
+import engine.interpolation.TaskOutputConverter;
 import engine.io.WorkflowJsonLoader;
 import engine.task.TaskRegistry;
 import engine.task.tasks.DefaultTasks;
@@ -55,9 +56,23 @@ public class Main {
 
         TaskExecutor taskExecutor = new TaskExecutor();
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, taskExecutor);
+        TaskOutputConverter taskOutputConverter = new TaskOutputConverter();
 
-        workflowExecutor.execute(plan);
+        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, taskExecutor, taskOutputConverter);
+
+        WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(plan);
+
+        for (TaskExecutionResult taskExecutionResult : workflowExecutionResult.getTaskResults()) {
+            System.out.println(taskExecutionResult.getTaskId() + " -> " + taskExecutionResult.getStatus());
+
+            if (taskExecutionResult.getErrorMessage() != null) {
+                System.out.println("  error message: " + taskExecutionResult.getErrorMessage());
+            }
+
+            if (taskExecutionResult.getOutput() != null) {
+                System.out.println("  output: " + taskExecutionResult.getOutput());
+            }
+        }
     }
 
     private static void validateWorkflow(Path workflowPath) throws Exception {

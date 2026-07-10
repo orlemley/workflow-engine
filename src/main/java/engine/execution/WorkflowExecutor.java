@@ -1,25 +1,37 @@
 package engine.execution;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import engine.task.TaskRegistry;
 import engine.workflow.Workflow;
 import engine.compilation.ExecutionPlan;
 import engine.task.TaskContext;
 import engine.workflow.TaskDefinition;
 import engine.task.WorkflowTask;
-import java.util.ArrayList;
-import java.util.List;
+import engine.interpolation.TaskOutputConverter;
 
 public class WorkflowExecutor {
     private final TaskRegistry taskRegistry;
     private final TaskExecutor taskExecutor;
+    private final TaskOutputConverter taskOutputConverter;
 
-    public WorkflowExecutor(TaskRegistry taskRegistry, TaskExecutor taskExecutor) {
+    public WorkflowExecutor(TaskRegistry taskRegistry, TaskExecutor taskExecutor, TaskOutputConverter taskOutputConverter) {
         if (taskRegistry == null) {
             throw new IllegalArgumentException("Task registry cannot be null");
         }
 
+        if (taskExecutor == null) {
+            throw new IllegalArgumentException("Task executor cannot be null");
+        }
+
+        if (taskOutputConverter == null) {
+            throw new IllegalArgumentException("Task output converter cannot be null");
+        }
+
         this.taskRegistry = taskRegistry;
         this.taskExecutor = taskExecutor;
+        this.taskOutputConverter = taskOutputConverter;
     }
 
     public WorkflowExecutionResult execute(ExecutionPlan executionPlan) {
@@ -41,6 +53,7 @@ public class WorkflowExecutor {
 
             if (definition == null) {
                 taskExecutionResults.add(TaskExecutionResult.failed(taskId, 1, "No task definition found."));
+                addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because definition for task '" + taskId + "' was null");
                 return new WorkflowExecutionResult(
                         workflow.getId(),
                         WorkflowStatus.FAILED,
@@ -48,7 +61,16 @@ public class WorkflowExecutor {
                 );
             }
 
-            WorkflowTask task = taskRegistry.createTask(definition);
+            Map<String, Object> resolvedConfig = taskOutputConverter.convertConfig(definition.getConfig(), context);
+
+            TaskDefinition convertedDefinition =  new TaskDefinition(
+                    definition.getId(),
+                    definition.getType(),
+                    resolvedConfig,
+                    definition.getRetryPolicy()
+            );
+
+            WorkflowTask task = taskRegistry.createTask(convertedDefinition);
             TaskExecutionResult result = taskExecutor.execute(taskId, task, context, definition.getRetryPolicy());
             taskExecutionResults.add(result);
 

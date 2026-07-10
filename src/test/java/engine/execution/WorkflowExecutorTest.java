@@ -1,6 +1,8 @@
 package engine.execution;
 
 import java.util.Map;
+
+import engine.interpolation.TaskOutputConverter;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import engine.compilation.ExecutionPlan;
@@ -29,7 +31,7 @@ public class WorkflowExecutorTest {
 
         WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor());
+        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor(), new TaskOutputConverter());
 
         Workflow workflow = new Workflow("workflow-1");
 
@@ -64,7 +66,7 @@ public class WorkflowExecutorTest {
 
         WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor());
+        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor(), new TaskOutputConverter());
 
         Workflow workflow = new Workflow("workflow-1");
 
@@ -102,7 +104,7 @@ public class WorkflowExecutorTest {
 
         WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor());
+        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor(), new TaskOutputConverter());
 
         Workflow workflow = new Workflow("workflow-1");
 
@@ -144,7 +146,7 @@ public class WorkflowExecutorTest {
 
         @Override
         public TaskResult execute(TaskContext context) {
-            return TaskResult.success(output);
+            return TaskResult.success(output, "success message");
         }
     }
 
@@ -192,7 +194,7 @@ public class WorkflowExecutorTest {
 
         @Override
         public TaskResult execute(TaskContext context) {
-            return TaskResult.success(context.getOutput(sourceTaskId));
+            return TaskResult.success(context.getOutput(sourceTaskId), "success message");
         }
     }
 }

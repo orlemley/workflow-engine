@@ -72,7 +72,7 @@ class TaskExecutorTest {
     private static class SuccessTestTask implements WorkflowTask {
         @Override
         public TaskResult execute(TaskContext context) {
-            return TaskResult.success("success output");
+            return TaskResult.success("success output", "success message");
         }
     }
 
@@ -99,7 +99,7 @@ class TaskExecutorTest {
                 attempt++;
                 return TaskResult.failure("Failed attempt " + (attempt - 1));
             } else {
-                return TaskResult.success("Succeeded on attempt " + attempt);
+                return TaskResult.success("Succeeded on attempt " + attempt, null);
             }
         }
     }
