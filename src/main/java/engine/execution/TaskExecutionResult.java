@@ -10,6 +10,14 @@ public class TaskExecutionResult {
     private final String errorMessage;
 
     public TaskExecutionResult(String taskId, TaskStatus status, Object output, int attemptCount, String errorMessage) {
+        if (taskId == null) {
+            throw new IllegalArgumentException("Task id cannot be null");
+        }
+
+        if (status == null) {
+            throw new IllegalArgumentException("Status cannot be null");
+        }
+
         this.taskId = taskId;
         this.status = status;
         this.output = output;

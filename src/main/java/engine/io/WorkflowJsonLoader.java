@@ -14,11 +14,13 @@ public class WorkflowJsonLoader {
 
     public Workflow loadFromFile(Path path) throws IOException {
         WorkflowJson workflowJson = objectMapper.readValue(path.toFile(), WorkflowJson.class);
+
         return toWorkflow(workflowJson);
     }
 
     public Workflow loadFromJson(String json) throws IOException {
         WorkflowJson workflowJson = objectMapper.readValue(json, WorkflowJson.class);
+
         return toWorkflow(workflowJson);
     }
 
