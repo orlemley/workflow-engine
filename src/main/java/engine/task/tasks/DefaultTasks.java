@@ -18,6 +18,7 @@ public class DefaultTasks {
         registry.register("file.read", new ReadFileTaskFactory());
         registry.register("text.upper", new UppercaseTextTaskFactory());
         registry.register("text.lower", new LowercaseTextTaskFactory());
+        registry.register("text.replace", new ReplaceTextTaskFactory());
     }
 }
 
