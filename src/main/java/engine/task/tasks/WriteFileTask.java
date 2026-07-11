@@ -23,13 +23,12 @@ public class WriteFileTask implements WorkflowTask {
         }
 
         if (mode == null) {
-            this.mode = WriteMode.WRITE;
-        } else {
-            this.mode = mode;
+            throw new IllegalArgumentException("Mode cannot be null");
         }
 
         this.path = path;
         this.text = text;
+        this.mode = mode;
     }
 
     @Override

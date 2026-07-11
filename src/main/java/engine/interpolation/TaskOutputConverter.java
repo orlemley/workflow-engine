@@ -35,7 +35,16 @@ public class TaskOutputConverter {
 
         while (matcher.find()) {
             String taskId = matcher.group(1);
+
+            if (!context.containsTaskId(taskId)) {
+                throw new IllegalArgumentException("No output available for referenced task: " + taskId);
+            }
+
             Object taskOutput = context.getOutput(taskId);
+
+            if (taskOutput == null) {
+                throw new IllegalArgumentException("Referenced task output cannot be null: " + taskId);
+            }
 
             matcher.appendReplacement(convertedText, Matcher.quoteReplacement(taskOutput.toString()));
         }

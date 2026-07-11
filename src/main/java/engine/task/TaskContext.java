@@ -13,4 +13,8 @@ public class TaskContext {
     public Object getOutput(String taskId) {
         return outputs.get(taskId);
     }
+
+    public boolean containsTaskId(String taskId) {
+        return outputs.containsKey(taskId);
+    }
 }
