@@ -14,12 +14,11 @@ public class ReadFileTaskFactory implements TaskFactory {
 
     public WorkflowTask create(TaskDefinition definition) {
         Map<String, Object> config = definition.getConfig();
-        String taskId = definition.getId();
 
         Object rawPathString = config.get("path");
 
         if (!(rawPathString instanceof String)) {
-            throw new IllegalArgumentException(ConfigErrors.wrongValueTypeMessage(taskId, "string", "path"));
+            throw new IllegalArgumentException(ConfigErrors.wrongValueTypeMessage(definition.getId(), "string", "path"));
         }
 
         Path path = Path.of((String) rawPathString);

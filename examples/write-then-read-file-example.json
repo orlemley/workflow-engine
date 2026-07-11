@@ -17,7 +17,7 @@
         "initialDelayMs": 1000
       },
       "config": {
-        "path": "task-products/write-file-chain-example-1.txt",
+        "path": "task-products/write-then-read-file-example.txt",
         "text": "Write file example text",
         "mode": "write"
       }

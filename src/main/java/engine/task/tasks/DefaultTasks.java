@@ -16,6 +16,8 @@ public class DefaultTasks {
         registry.register("fail-then-succeed", new FailThenSucceedTaskFactory());
         registry.register("file.write", new WriteFileTaskFactory());
         registry.register("file.read", new ReadFileTaskFactory());
+        registry.register("text.upper", new UppercaseTextTaskFactory());
+        registry.register("text.lower", new LowercaseTextTaskFactory());
     }
 }
 
