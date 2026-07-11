@@ -210,6 +210,32 @@ Required config:
 }
 ```
 
+`file.write`
+
+Writes text to a file at a configured path. Can use "write" or "append" mode.
+
+Required config:
+
+```text
+{
+    "path": "folder/path",
+    "text": "text to write",
+    "mode": "append"
+}
+```
+
+`file.read`
+
+Reads text from a file at a configured path.
+
+Required config:
+
+```text
+{
+    "path": "folder/path"
+}
+```
+
 ---
 
 ## Retry Policies
