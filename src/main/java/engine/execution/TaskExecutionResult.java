@@ -1,15 +1,13 @@
 package engine.execution;
 
-import engine.task.TaskResult;
-
 public class TaskExecutionResult {
     private final String taskId;
     private final TaskStatus status;
     private final Object output;
     private final int attemptCount;
-    private final String errorMessage;
+    private final String message;
 
-    public TaskExecutionResult(String taskId, TaskStatus status, Object output, int attemptCount, String errorMessage) {
+    public TaskExecutionResult(String taskId, TaskStatus status, Object output, int attemptCount, String message) {
         if (taskId == null) {
             throw new IllegalArgumentException("Task id cannot be null");
         }
@@ -22,7 +20,7 @@ public class TaskExecutionResult {
         this.status = status;
         this.output = output;
         this.attemptCount = attemptCount;
-        this.errorMessage = errorMessage;
+        this.message = message;
     }
 
     public static TaskExecutionResult success(String taskId, Object output, int attemptCount) {
@@ -53,7 +51,11 @@ public class TaskExecutionResult {
         return output;
     }
 
-    public String getErrorMessage() {
-        return errorMessage;
+    public int getAttemptCount() {
+        return attemptCount;
+    }
+
+    public String getMessage() {
+        return message;
     }
 }

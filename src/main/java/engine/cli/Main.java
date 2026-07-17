@@ -1,16 +1,16 @@
 package engine.cli;
 
 import java.nio.file.Path;
-import engine.compilation.ExecutionPlan;
-import engine.compilation.WorkflowCompiler;
+import engine.compilation.OldCompiledWorkflow;
+import engine.compilation.OldWorkflowCompiler;
 import engine.execution.*;
 import engine.graph.TopologicalSorter;
 import engine.interpolation.TaskOutputConverter;
 import engine.io.WorkflowJsonLoader;
-import engine.task.TaskRegistry;
+import engine.task.OldTaskRegistry;
 import engine.task.tasks.DefaultTasks;
 import engine.validation.WorkflowValidator;
-import engine.workflow.Workflow;
+import engine.workflow.WorkflowDefinition;
 
 public class Main {
     public static void main(String[] args) {
@@ -28,6 +28,7 @@ public class Main {
                     case "--validate":
                         validateWorkflow(Path.of(args[++i]));
                         System.out.println("Workflow at " + args[i] + " is valid");
+                        break;
                     default:
                         System.out.println("Unknown argument type: " + args[i]);
                         System.exit(1);
@@ -42,17 +43,17 @@ public class Main {
     private static void runWorkflow(Path workflowPath) throws Exception {
         WorkflowJsonLoader workflowJsonLoader = new WorkflowJsonLoader();
 
-        Workflow workflow = workflowJsonLoader.loadFromFile(workflowPath);
+        WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
 
-        TaskRegistry registry = DefaultTasks.buildDefaultRegistry();
+        OldTaskRegistry registry = DefaultTasks.buildDefaultRegistry();
 
         WorkflowValidator validator = new WorkflowValidator(registry);
 
         TopologicalSorter sorter = new TopologicalSorter();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(validator, sorter);
 
-        ExecutionPlan plan = compiler.createPlan(workflow);
+        OldCompiledWorkflow plan = compiler.createPlan(workflowDefinition);
 
         TaskExecutor taskExecutor = new TaskExecutor();
 
@@ -65,8 +66,8 @@ public class Main {
         for (TaskExecutionResult taskExecutionResult : workflowExecutionResult.getTaskResults()) {
             System.out.println(taskExecutionResult.getTaskId() + " -> " + taskExecutionResult.getStatus());
 
-            if (taskExecutionResult.getErrorMessage() != null) {
-                System.out.println("  error message: " + taskExecutionResult.getErrorMessage());
+            if (taskExecutionResult.getMessage() != null) {
+                System.out.println("  error message: " + taskExecutionResult.getMessage());
             }
 
             if (taskExecutionResult.getOutput() != null) {
@@ -78,15 +79,15 @@ public class Main {
     private static void validateWorkflow(Path workflowPath) throws Exception {
         WorkflowJsonLoader workflowJsonLoader = new WorkflowJsonLoader();
 
-        Workflow workflow = workflowJsonLoader.loadFromFile(workflowPath);
-        TaskRegistry registry = DefaultTasks.buildDefaultRegistry();
+        WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
+        OldTaskRegistry registry = DefaultTasks.buildDefaultRegistry();
 
         WorkflowValidator validator = new WorkflowValidator(registry);
 
         TopologicalSorter sorter = new TopologicalSorter();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(validator, sorter);
 
-        compiler.createPlan(workflow);
+        compiler.createPlan(workflowDefinition);
     }
 }

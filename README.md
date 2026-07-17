@@ -1,6 +1,6 @@
 # Workflow Engine
 
-A small Java workflow engine that loads workflow definitions from JSON, validates task dependencies, compiles an execution plan, and runs tasks in dependency order.
+A small Java workflowDefinition engine that loads workflowDefinition definitions from JSON, validates task dependencies, compiles an execution plan, and runs tasks in dependency order.
 
 The project supports:
 
@@ -24,7 +24,7 @@ src/
             engine/
                 cli/
                     Main.java
-                workflow/
+                workflowDefinition/
                     TaskDefinition.java
                     Dependency.java
                     Workflow.java
@@ -81,8 +81,8 @@ src/
 ### 1. Clone the repository
 
 ```bash
-git clone <https://github.com/orlemley/workflow-engine>
-cd workflow-engine
+git clone <https://github.com/orlemley/workflowDefinition-engine>
+cd workflowDefinition-engine
 ```
 
 ### 2. Build the project
@@ -93,17 +93,17 @@ This project uses Maven. From the project root, run:
 mvn clean package
 ```
 
-### 3. Run a workflow
+### 3. Run a workflowDefinition
 
-To validate and run a workflow:
+To validate and run a workflowDefinition:
 
 ```bash
-java -jar target/workflow-engine.jar --run <your-workflow-path>.json
+java -jar target/workflowDefinition-engine.jar --run <your-workflowDefinition-path>.json
 ```
 
-To validate a workflow without running it:
+To validate a workflowDefinition without running it:
 ```bash
-java -jar target/workflow-engine.jar --validate <your-workflow-path>.json
+java -jar target/workflowDefinition-engine.jar --validate <your-workflowDefinition-path>.json
 ```
 
 ---
@@ -118,7 +118,7 @@ java -jar target/workflow-engine.jar --validate <your-workflow-path>.json
       "id": "task-1",
       "type": "print.message",
       "config": {
-        "message": "Starting workflow"
+        "message": "Starting workflowDefinition"
       }
     },
     {
@@ -263,7 +263,7 @@ Example:
 
 ## Using Outputs at Runtime
 
-Task config fields can include the outputs of previous tasks in the same workflow.
+Task config fields can include the outputs of previous tasks in the same workflowDefinition.
 
 To put a previous task's output into a config field, use {{<task-id>.output}} inside a string.
 
@@ -286,7 +286,7 @@ mvn test
 
 ## Current Status
 
-This is an early-stage workflow engine project. It currently focuses on the core execution model and JSON-based workflow loading.
+This is an early-stage workflowDefinition engine project. It currently focuses on the core execution model and JSON-based workflowDefinition loading.
 
 Planned improvements may include:
 
@@ -296,6 +296,6 @@ Planned improvements may include:
  - Conditional tasks
  - Parallel execution
  - Workflow persistence and resumability
- - Drag-and-drop workflow editor
+ - Drag-and-drop workflowDefinition editor
  - Ability to create and use task plugins
  - Web layer

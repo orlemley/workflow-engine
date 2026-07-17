@@ -10,8 +10,6 @@ import engine.task.WorkflowTask;
 import engine.task.TaskFactory;
 
 public class ReadFileTaskFactory implements TaskFactory {
-    private static final List<String> allowedModes = List.of("write", "append");
-
     public WorkflowTask create(TaskDefinition definition) {
         Map<String, Object> config = definition.getConfig();
 

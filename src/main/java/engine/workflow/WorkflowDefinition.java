@@ -1,15 +1,16 @@
 package engine.workflow;
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 
-public class Workflow {
+public class WorkflowDefinition {
     private final String id;
     private final Map<String, TaskDefinition> taskDefinitions = new LinkedHashMap<>();
     private final List<Dependency> dependencies = new ArrayList<>();
 
-    public Workflow(String id) {
+    public WorkflowDefinition(String id) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("Workflow id cannot be null or blank");
         }
@@ -35,12 +36,12 @@ public class Workflow {
         taskDefinitions.put(taskId, taskDefinition);
     }
 
-    public void addDependency(String fromTaskId, String toTaskId) {
-        dependencies.add(new Dependency(fromTaskId, toTaskId));
+    public void addDependency(String prerequisiteTaskId, String dependentTaskId) {
+        dependencies.add(new Dependency(prerequisiteTaskId, dependentTaskId));
     }
 
     public Map<String, TaskDefinition> getTaskDefinitions() {
-        return Map.copyOf(taskDefinitions);
+        return Collections.unmodifiableMap(new LinkedHashMap<>(taskDefinitions));
     }
 
     public List<Dependency> getDependencies() {

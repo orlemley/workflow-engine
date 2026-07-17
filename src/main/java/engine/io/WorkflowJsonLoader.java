@@ -6,25 +6,26 @@ import java.nio.file.Path;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import engine.policy.RetryPolicy;
 import engine.policy.RetryStrategy;
-import engine.workflow.Workflow;
+import engine.task.TaskType;
+import engine.workflow.WorkflowDefinition;
 import engine.workflow.TaskDefinition;
 
 public class WorkflowJsonLoader {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public Workflow loadFromFile(Path path) throws IOException {
+    public WorkflowDefinition loadFromFile(Path path) throws IOException {
         WorkflowJson workflowJson = objectMapper.readValue(path.toFile(), WorkflowJson.class);
 
         return toWorkflow(workflowJson);
     }
 
-    public Workflow loadFromJson(String json) throws IOException {
+    public WorkflowDefinition loadFromJson(String json) throws IOException {
         WorkflowJson workflowJson = objectMapper.readValue(json, WorkflowJson.class);
 
         return toWorkflow(workflowJson);
     }
 
-    private Workflow toWorkflow(WorkflowJson workflowJson) {
+    private WorkflowDefinition toWorkflow(WorkflowJson workflowJson) {
         String workflowId = workflowJson.id;
 
         if (workflowId == null || workflowId.isBlank()) {
@@ -37,11 +38,13 @@ public class WorkflowJsonLoader {
             throw new IllegalArgumentException("Workflow tasks cannot be null");
         }
 
-        Workflow workflow = new Workflow(workflowId);
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition(workflowId);
 
         for (TaskJson taskJson : taskJsons) {
-            RetryPolicyJson retryPolicyJson = taskJson.retryPolicy;
+            TaskTypeJson taskTypeJson = taskJson.type;
+            TaskType taskType = new TaskType(taskTypeJson.name, taskTypeJson.version);
 
+            RetryPolicyJson retryPolicyJson = taskJson.retryPolicy;
             RetryPolicy retryPolicy;
 
             if (retryPolicyJson != null) {
@@ -52,20 +55,20 @@ public class WorkflowJsonLoader {
                 retryPolicy = RetryPolicy.none();
             }
 
-            TaskDefinition taskDefinition = new TaskDefinition(taskJson.id, taskJson.type, taskJson.config, retryPolicy);
+            TaskDefinition taskDefinition = new TaskDefinition(taskJson.id, taskType, taskJson.config, retryPolicy);
 
-            workflow.addTask(taskDefinition);
+            workflowDefinition.addTask(taskDefinition);
         }
 
         List<DependencyJson> dependencyJsons = workflowJson.dependencies;
 
         if (dependencyJsons != null) {
             for (DependencyJson dependencyJson : dependencyJsons) {
-                workflow.addDependency(dependencyJson.from, dependencyJson.to);
+                workflowDefinition.addDependency(dependencyJson.from, dependencyJson.to);
             }
         }
 
-        return workflow;
+        return workflowDefinition;
     }
 
     private RetryStrategy parseRetryStrategy(String strategyName) {

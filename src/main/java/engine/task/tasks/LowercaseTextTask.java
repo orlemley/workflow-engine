@@ -21,8 +21,8 @@ public class LowercaseTextTask implements WorkflowTask {
             return TaskResult.success(text, "Text was blank");
         }
 
-        String uppercaseText = text.toLowerCase();
+        String lowercaseText = text.toLowerCase();
 
-        return TaskResult.success(uppercaseText, "Converted text to lowercase");
+        return TaskResult.success(lowercaseText, "Converted text to lowercase");
     }
 }

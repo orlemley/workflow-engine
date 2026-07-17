@@ -1,59 +1,59 @@
 package engine.validation;
 
 import engine.workflow.Dependency;
-import engine.workflow.Workflow;
+import engine.workflow.WorkflowDefinition;
 import engine.workflow.TaskDefinition;
-import engine.task.TaskRegistry;
+import engine.task.OldTaskRegistry;
 import java.util.HashSet;
 import java.util.Set;
 
 public class WorkflowValidator {
-    private final TaskRegistry taskRegistry;
+    private final OldTaskRegistry taskRegistry;
 
-    public WorkflowValidator(TaskRegistry taskRegistry) {
+    public WorkflowValidator(OldTaskRegistry taskRegistry) {
         this.taskRegistry = taskRegistry;
     }
 
-    public void validate(Workflow workflow) {
-        if (workflow == null) {
+    public void validate(WorkflowDefinition workflowDefinition) {
+        if (workflowDefinition == null) {
             throw new IllegalArgumentException("Workflow cannot be null");
         }
 
-        validateDependenciesReferenceExistingTasks(workflow);
-        validateNoSelfDependencies(workflow);
-        validateNoDuplicateDependencies(workflow);
-        validateAllTaskTypesRegistered(workflow);
+        validateDependenciesReferenceExistingTasks(workflowDefinition);
+        validateNoSelfDependencies(workflowDefinition);
+        validateNoDuplicateDependencies(workflowDefinition);
+        validateAllTaskTypesRegistered(workflowDefinition);
     }
 
-    private void validateDependenciesReferenceExistingTasks(Workflow workflow) {
-        Set<String> taskIds = workflow.getTaskDefinitions().keySet();
+    private void validateDependenciesReferenceExistingTasks(WorkflowDefinition workflowDefinition) {
+        Set<String> taskIds = workflowDefinition.getTaskDefinitions().keySet();
 
-        for (Dependency dependency : workflow.getDependencies()) {
-            String fromTaskId = dependency.getFromTaskId();
+        for (Dependency dependency : workflowDefinition.getDependencies()) {
+            String fromTaskId = dependency.getPrerequisiteTaskId();
             if (!(taskIds.contains(fromTaskId))) {
-                throw new IllegalArgumentException("Dependency references missing from-task: " + dependency.getFromTaskId());
+                throw new IllegalArgumentException("Dependency references missing from-task: " + dependency.getPrerequisiteTaskId());
             }
 
-            String toTaskId = dependency.getToTaskId();
+            String toTaskId = dependency.getDependentTaskId();
             if (!(taskIds.contains(toTaskId))) {
-                throw new IllegalArgumentException("Dependency references missing to-task: " + dependency.getToTaskId());
+                throw new IllegalArgumentException("Dependency references missing to-task: " + dependency.getDependentTaskId());
             }
         }
     }
 
-    private void validateNoSelfDependencies(Workflow workflow) {
-        for (Dependency dependency : workflow.getDependencies()) {
-            if (dependency.getFromTaskId().equals(dependency.getToTaskId())) {
-                throw new IllegalArgumentException("Task cannot depend on itself: " + dependency.getFromTaskId());
+    private void validateNoSelfDependencies(WorkflowDefinition workflowDefinition) {
+        for (Dependency dependency : workflowDefinition.getDependencies()) {
+            if (dependency.getPrerequisiteTaskId().equals(dependency.getDependentTaskId())) {
+                throw new IllegalArgumentException("Task cannot depend on itself: " + dependency.getPrerequisiteTaskId());
             }
         }
     }
 
-    private void validateNoDuplicateDependencies(Workflow workflow) {
+    private void validateNoDuplicateDependencies(WorkflowDefinition workflowDefinition) {
         Set<String> seen = new HashSet<>();
 
-        for (Dependency dependency : workflow.getDependencies()) {
-            String key = dependency.getFromTaskId() + "->" + dependency.getToTaskId();
+        for (Dependency dependency : workflowDefinition.getDependencies()) {
+            String key = dependency.getPrerequisiteTaskId() + "->" + dependency.getDependentTaskId();
 
             if (seen.contains(key)) {
                 throw new IllegalArgumentException("Duplicate dependency: " + key);
@@ -63,8 +63,8 @@ public class WorkflowValidator {
         }
     }
 
-    private void validateAllTaskTypesRegistered(Workflow workflow) {
-        for (TaskDefinition taskDefinition : workflow.getTaskDefinitions().values()) {
+    private void validateAllTaskTypesRegistered(WorkflowDefinition workflowDefinition) {
+        for (TaskDefinition taskDefinition : workflowDefinition.getTaskDefinitions().values()) {
             if (!(taskRegistry.hasRegistered(taskDefinition.getType()))) {
                 throw new IllegalArgumentException("Task '" + taskDefinition.getId() + "' has unregistered task type: " + taskDefinition.getType());
             }

@@ -1,15 +1,15 @@
 package engine.task.tasks;
 
-import engine.task.TaskRegistry;
+import engine.task.OldTaskRegistry;
 
 public class DefaultTasks {
-    public static TaskRegistry buildDefaultRegistry() {
-        TaskRegistry registry = new TaskRegistry();
+    public static OldTaskRegistry buildDefaultRegistry() {
+        OldTaskRegistry registry = new OldTaskRegistry();
         registerDefaultInto(registry);
         return registry;
     }
 
-    public static void registerDefaultInto(TaskRegistry registry) {
+    public static void registerDefaultInto(OldTaskRegistry registry) {
         registry.register("print.message", new PrintMessageTaskFactory());
         registry.register("succeed", new SucceedTaskFactory());
         registry.register("fail", new FailTaskFactory());

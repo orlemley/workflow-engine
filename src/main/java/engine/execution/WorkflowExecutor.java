@@ -3,20 +3,21 @@ package engine.execution;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import engine.task.TaskRegistry;
-import engine.workflow.Workflow;
-import engine.compilation.ExecutionPlan;
+
+import engine.compilation.OldCompiledWorkflow;
+import engine.task.OldTaskRegistry;
+import engine.workflow.WorkflowDefinition;
 import engine.task.TaskContext;
 import engine.workflow.TaskDefinition;
 import engine.task.WorkflowTask;
 import engine.interpolation.TaskOutputConverter;
 
 public class WorkflowExecutor {
-    private final TaskRegistry taskRegistry;
+    private final OldTaskRegistry taskRegistry;
     private final TaskExecutor taskExecutor;
     private final TaskOutputConverter taskOutputConverter;
 
-    public WorkflowExecutor(TaskRegistry taskRegistry, TaskExecutor taskExecutor, TaskOutputConverter taskOutputConverter) {
+    public WorkflowExecutor(OldTaskRegistry taskRegistry, TaskExecutor taskExecutor, TaskOutputConverter taskOutputConverter) {
         if (taskRegistry == null) {
             throw new IllegalArgumentException("Task registry cannot be null");
         }
@@ -34,28 +35,28 @@ public class WorkflowExecutor {
         this.taskOutputConverter = taskOutputConverter;
     }
 
-    public WorkflowExecutionResult execute(ExecutionPlan executionPlan) {
-        if (executionPlan ==  null) {
+    public WorkflowExecutionResult execute(OldCompiledWorkflow compiledWorkflow) {
+        if (compiledWorkflow ==  null) {
             throw new IllegalArgumentException("Execution planner cannot be null");
         }
 
-        if (executionPlan.getWorkflow() == null) {
+        if (compiledWorkflow.getWorkflow() == null) {
             throw new IllegalArgumentException("Workflow cannot be null");
         }
 
-        Workflow workflow = executionPlan.getWorkflow();
+        WorkflowDefinition workflowDefinition = compiledWorkflow.getWorkflow();
         TaskContext context = new TaskContext();
         List<TaskExecutionResult> taskExecutionResults = new ArrayList<>();
-        List<String> executionOrder = executionPlan.getExecutionOrder();
+        List<String> executionOrder = compiledWorkflow.getExecutionOrder();
 
         for (String taskId : executionOrder) {
-            TaskDefinition definition = workflow.getTaskDefinitions().get(taskId);
+            TaskDefinition definition = workflowDefinition.getTaskDefinitions().get(taskId);
 
             if (definition == null) {
                 taskExecutionResults.add(TaskExecutionResult.failed(taskId, 1, "No task definition found."));
                 addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because definition for task '" + taskId + "' was null");
                 return new WorkflowExecutionResult(
-                        workflow.getId(),
+                        workflowDefinition.getId(),
                         WorkflowStatus.FAILED,
                         taskExecutionResults
                 );
@@ -79,14 +80,14 @@ public class WorkflowExecutor {
             } else if (result.getStatus() == TaskStatus.CANCELLED) {
                 addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because workflow execution was cancelled");
                 return new WorkflowExecutionResult(
-                        workflow.getId(),
+                        workflowDefinition.getId(),
                         WorkflowStatus.CANCELLED,
                         taskExecutionResults
                 );
             } else {
                 addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because task '" + taskId + "' failed");
                 return new WorkflowExecutionResult(
-                        workflow.getId(),
+                        workflowDefinition.getId(),
                         WorkflowStatus.FAILED,
                         taskExecutionResults
                 );
@@ -94,7 +95,7 @@ public class WorkflowExecutor {
         }
 
         return new WorkflowExecutionResult(
-                workflow.getId(),
+                workflowDefinition.getId(),
                 WorkflowStatus.SUCCESS,
                 taskExecutionResults
         );

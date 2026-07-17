@@ -1,27 +1,40 @@
 package engine.task;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import engine.workflow.TaskDefinition;
+import java.util.Set;
+import java.util.Optional;
+import java.util.Collections;
 
-public class TaskRegistry {
-    private final Map<String, TaskFactory> factories = new HashMap<>();
+public final class TaskRegistry {
 
-    public void register(String type, TaskFactory factory) {
-        factories.put(type, factory);
-    }
+    private final Map<TaskType, TaskTypeRegistration<?, ?>> registrations;
 
-    public WorkflowTask createTask(TaskDefinition definition) {
-        TaskFactory factory = factories.get(definition.getType());
-
-        if (factory == null) {
-            throw new IllegalArgumentException("Unknown task type: " + definition.getType());
+    public TaskRegistry(Map<TaskType, TaskTypeRegistration<?, ?>> registrations) {
+        if (registrations == null) {
+            throw new IllegalArgumentException("Registrations cannot be null");
         }
 
-        return factory.create(definition);
+        this.registrations = Collections.unmodifiableMap(new LinkedHashMap<>(registrations));
     }
 
-    public boolean hasRegistered(String type) {
-        return factories.containsKey(type);
+    public boolean hasRegistered(TaskType type) {
+        if (type == null) {
+            throw new IllegalArgumentException("Task type cannot be null");
+        }
+
+        return registrations.containsKey(type);
+    }
+
+    public Optional<TaskTypeRegistration<?, ?>> getType(TaskType type) {
+        if (type == null) {
+            throw new IllegalArgumentException("Task type cannot be null");
+        }
+
+        return Optional.ofNullable(registrations.get(type));
+    }
+
+    public Set<TaskType> getRegisteredTaskTypes() {
+        return registrations.keySet();
     }
 }

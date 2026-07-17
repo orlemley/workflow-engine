@@ -1,14 +1,14 @@
 package engine.compilation;
 
 import java.util.List;
-import engine.workflow.Workflow;
+import engine.workflow.WorkflowDefinition;
 
-public class ExecutionPlan {
-    private final Workflow workflow;
+public class OldCompiledWorkflow {
+    private final WorkflowDefinition workflowDefinition;
     private final List<String> executionOrder;
 
-    public ExecutionPlan(Workflow workflow, List<String> executionOrder) {
-        if (workflow == null) {
+    public OldCompiledWorkflow(WorkflowDefinition workflowDefinition, List<String> executionOrder) {
+        if (workflowDefinition == null) {
             throw new IllegalArgumentException("Workflow cannot be null");
         }
 
@@ -16,12 +16,12 @@ public class ExecutionPlan {
             throw new IllegalArgumentException("Execution order cannot be null");
         }
 
-        this.workflow = workflow;
+        this.workflowDefinition = workflowDefinition;
         this.executionOrder = List.copyOf(executionOrder);
     }
 
-    public Workflow getWorkflow() {
-        return workflow;
+    public WorkflowDefinition getWorkflow() {
+        return workflowDefinition;
     }
 
     public List<String> getExecutionOrder() {
