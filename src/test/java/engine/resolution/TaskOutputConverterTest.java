@@ -1,4 +1,4 @@
-package engine.interpolation;
+package engine.resolution;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;

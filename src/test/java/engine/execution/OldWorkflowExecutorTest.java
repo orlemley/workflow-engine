@@ -2,26 +2,23 @@ package engine.execution;
 
 import java.util.Map;
 
-import engine.interpolation.TaskOutputConverter;
+import engine.compilation.OldCompiledWorkflow;
+import engine.compilation.OldWorkflowCompiler;
+import engine.resolution.TaskOutputConverter;
+import engine.task.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-import engine.compilation.ExecutionPlan;
-import engine.compilation.WorkflowCompiler;
+
 import engine.graph.TopologicalSorter;
 import engine.validation.WorkflowValidator;
-import engine.task.TaskRegistry;
-import engine.task.WorkflowTask;
-import engine.task.TaskResult;
-import engine.task.TaskContext;
-import engine.task.TaskFactory;
 import engine.policy.RetryPolicy;
-import engine.workflow.Workflow;
+import engine.workflow.WorkflowDefinition;
 import engine.workflow.TaskDefinition;
 
-public class WorkflowExecutorTest {
+public class OldWorkflowExecutorTest {
     @Test
     void successfulWorkflowReturnsSuccessResult() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("success", new SuccessTaskFactoryTest());
 
@@ -29,20 +26,20 @@ public class WorkflowExecutorTest {
 
         TopologicalSorter sorter = new TopologicalSorter();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(validator, sorter);
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor(), new TaskOutputConverter());
+        OldWorkflowExecutor oldWorkflowExecutor = new OldWorkflowExecutor(registry, new OldTaskExecutor(), new TaskOutputConverter());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition("task-1", "success", Map.of("output", "success output"), RetryPolicy.none()));
-        workflow.addTask(new TaskDefinition("task-2", "success", Map.of("output", "success output"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-1", "success", Map.of("output", "success output"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-2", "success", Map.of("output", "success output"), RetryPolicy.none()));
 
-        workflow.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-1", "task-2");
 
-        ExecutionPlan executionPlan = compiler.createPlan(workflow);
+        OldCompiledWorkflow compiledWorkflow = compiler.createPlan(workflowDefinition);
 
-        WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(executionPlan);
+        WorkflowExecutionResult workflowExecutionResult = oldWorkflowExecutor.execute(compiledWorkflow);
 
         TaskExecutionResult taskExecutionResult = workflowExecutionResult.getTaskResults().get(1);
 
@@ -55,7 +52,7 @@ public class WorkflowExecutorTest {
 
     @Test
     void failedTaskMakesWorkflowFailedAndSkipsRemainingTasks() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("success", new SuccessTaskFactoryTest());
         registry.register("failure", new FailureTaskFactoryTest());
@@ -64,22 +61,22 @@ public class WorkflowExecutorTest {
 
         TopologicalSorter sorter = new TopologicalSorter();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(validator, sorter);
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor(), new TaskOutputConverter());
+        OldWorkflowExecutor oldWorkflowExecutor = new OldWorkflowExecutor(registry, new OldTaskExecutor(), new TaskOutputConverter());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition("task-1", "success", Map.of("output", "success output"), RetryPolicy.none()));
-        workflow.addTask(new TaskDefinition("task-2", "failure", Map.of("message", "failure message"), RetryPolicy.none()));
-        workflow.addTask(new TaskDefinition("task-3", "success", Map.of("output", "success output"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-1", "success", Map.of("output", "success output"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-2", "failure", Map.of("message", "failure message"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-3", "success", Map.of("output", "success output"), RetryPolicy.none()));
 
-        workflow.addDependency("task-1", "task-2");
-        workflow.addDependency("task-2", "task-3");
+        workflowDefinition.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-2", "task-3");
 
-        ExecutionPlan executionPlan = compiler.createPlan(workflow);
+        OldCompiledWorkflow compiledWorkflow = compiler.createPlan(workflowDefinition);
 
-        WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(executionPlan);
+        WorkflowExecutionResult workflowExecutionResult = oldWorkflowExecutor.execute(compiledWorkflow);
 
         assertEquals(WorkflowStatus.FAILED, workflowExecutionResult.getStatus());
         assertEquals(3, workflowExecutionResult.getTaskResults().size());
@@ -93,7 +90,7 @@ public class WorkflowExecutorTest {
 
     @Test
     void taskCanReadPreviousTaskOutputFromContext() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("success", new SuccessTaskFactoryTest());
         registry.register("read-output", new ReadOutputTaskFactoryTest());
@@ -102,20 +99,20 @@ public class WorkflowExecutorTest {
 
         TopologicalSorter sorter = new TopologicalSorter();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(validator, sorter);
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, new TaskExecutor(), new TaskOutputConverter());
+        OldWorkflowExecutor oldWorkflowExecutor = new OldWorkflowExecutor(registry, new OldTaskExecutor(), new TaskOutputConverter());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition("task-1", "success", Map.of("output", "success output"), RetryPolicy.none()));
-        workflow.addTask(new TaskDefinition("task-2", "read-output", Map.of("sourceTaskId", "task-1"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-1", "success", Map.of("output", "success output"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-2", "read-output", Map.of("sourceTaskId", "task-1"), RetryPolicy.none()));
 
-        workflow.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-1", "task-2");
 
-        ExecutionPlan executionPlan = compiler.createPlan(workflow);
+        OldCompiledWorkflow compiledWorkflow = compiler.createPlan(workflowDefinition);
 
-        WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(executionPlan);
+        WorkflowExecutionResult workflowExecutionResult = oldWorkflowExecutor.execute(compiledWorkflow);
 
         TaskExecutionResult readOutputTaskResult = workflowExecutionResult.getTaskResults().get(1);
 

@@ -1,16 +1,31 @@
 package engine.task;
 
 import engine.compilation.TaskInputCompiler;
+import engine.compilation.value.ObjectSchema;
+import engine.execution.TaskInputMapper;
+import engine.execution.TaskAttemptExecutor;
+import engine.execution.TaskOutputMapper;
 
 public class TaskTypeRegistration<I, O> {
     private final TaskType type;
+    private final ObjectSchema inputSchema;
+    private final ObjectSchema outputSchema;
     private final TaskInputCompiler taskInputCompiler;
     private final TaskInputMapper<I> taskInputMapper;
+    private final TaskOutputMapper<O> taskOutputMapper;
     private final TaskAttemptExecutor<I, O> taskAttemptExecutor;
 
-    public TaskTypeRegistration(TaskType type, TaskInputCompiler taskInputCompiler, TaskInputMapper<I> taskInputMapper, TaskAttemptExecutor<I, O> taskAttemptExecutor) {
+    public TaskTypeRegistration(TaskType type, ObjectSchema inputSchema, ObjectSchema outputSchema, TaskInputCompiler taskInputCompiler, TaskInputMapper<I> taskInputMapper, TaskOutputMapper<O> taskOutputMapper, TaskAttemptExecutor<I, O> taskAttemptExecutor) {
         if (type == null) {
             throw new IllegalArgumentException("Task type cannot be null");
+        }
+
+        if (inputSchema == null) {
+            throw new IllegalArgumentException("Input schema cannot be null");
+        }
+
+        if (outputSchema == null) {
+            throw new IllegalArgumentException("Output schema cannot be null");
         }
 
         if (taskInputCompiler == null) {
@@ -21,18 +36,33 @@ public class TaskTypeRegistration<I, O> {
             throw new IllegalArgumentException("Input mapper cannot be null");
         }
 
+        if (taskOutputMapper == null) {
+            throw new IllegalArgumentException("Output mapper cannot be null");
+        }
+
         if (taskAttemptExecutor == null) {
             throw new IllegalArgumentException("Attempt executor cannot be null");
         }
 
         this.type = type;
+        this.inputSchema = inputSchema;
+        this.outputSchema = outputSchema;
         this.taskInputCompiler = taskInputCompiler;
         this.taskInputMapper = taskInputMapper;
+        this.taskOutputMapper =  taskOutputMapper;
         this.taskAttemptExecutor = taskAttemptExecutor;
     }
 
     public TaskType getType() {
         return type;
+    }
+
+    public ObjectSchema getInputSchema() {
+        return inputSchema;
+    }
+
+    public ObjectSchema getOutputSchema() {
+        return outputSchema;
     }
 
     public TaskInputCompiler getInputCompiler() {
@@ -41,6 +71,10 @@ public class TaskTypeRegistration<I, O> {
 
     public TaskInputMapper<I> getInputMapper() {
         return taskInputMapper;
+    }
+
+    public TaskOutputMapper<O> getOutputMapper() {
+        return taskOutputMapper;
     }
 
     public TaskAttemptExecutor<I, O> getAttemptExecutor() {

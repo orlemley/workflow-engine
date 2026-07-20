@@ -37,23 +37,23 @@ public class CompiledWorkflow {
         this.topologicalOrder = topologicalOrder;
     }
 
-    String getId() {
+    public String getId() {
         return id;
     }
 
-    Map<String, CompiledTask> getCompiledTasks() {
+    public Map<String, CompiledTask> getCompiledTasks() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(compiledTasks));
     }
 
-    Map<String, Set<String>> getPredecessors() {
+    public Map<String, Set<String>> getPredecessors() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(predecessors));
     }
 
-    Map<String, Set<String>> getSuccessors() {
+    public Map<String, Set<String>> getSuccessors() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(successors));
     }
 
-    List<String> getTopologicalOrder() {
+    public List<String> getTopologicalOrder() {
         return List.copyOf(topologicalOrder);
     }
 }

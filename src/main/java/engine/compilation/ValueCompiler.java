@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
-
 import engine.compilation.value.*;
 
 public class ValueCompiler {
@@ -116,7 +115,7 @@ public class ValueCompiler {
             } else if (objectSchema.getUnknownValuesSchema() != null) {
                 nestedValueSchema = objectSchema.getUnknownValuesSchema();
             } else if (objectSchema.allowsUnknownValues()) {
-                nestedValueSchema = new AnySchema(true);
+                nestedValueSchema = AnySchema.open(true);
             } else {
                 throw new WorkflowCompilationException("'" + currentTaskId + "' " + nestedPath + " is not an allowed field");
             }
@@ -221,5 +220,42 @@ public class ValueCompiler {
         }
 
         return new OutputReference(referencedTaskId, outputName);
+    }
+
+    private boolean isSchemaCompatible(ValueSchema inputSchema, ValueSchema outputSchema) {
+        if (inputSchema instanceof StringSchema && outputSchema instanceof StringSchema) {
+            return true;
+        } else if (inputSchema instanceof IntegerSchema && outputSchema instanceof IntegerSchema) {
+            return true;
+        } else if (inputSchema instanceof BooleanSchema && outputSchema instanceof BooleanSchema) {
+            return true;
+        } else if (inputSchema instanceof AnySchema) {
+            return true;
+        } else if (inputSchema instanceof NumberSchema && (outputSchema instanceof NumberSchema || outputSchema instanceof IntegerSchema)) {
+            return true;
+        } else if (inputSchema instanceof ListSchema && outputSchema instanceof ListSchema) {
+            return isSchemaCompatible(((ListSchema) inputSchema).getElementSchema(), ((ListSchema) outputSchema).getElementSchema());
+        } else if (inputSchema instanceof ObjectSchema && outputSchema instanceof ObjectSchema) {
+            for (Map.Entry<String, ValueSchema> entry : ((ObjectSchema) inputSchema).getSchemaMap().entrySet()) {
+                String fieldName = entry.getKey();
+
+                ValueSchema targetValue = entry.getValue();
+                ValueSchema sourceValue = ((ObjectSchema) outputSchema).getSchemaMap().get(fieldName);
+
+                if (sourceValue == null) {
+                    if (!(targetValue.isNullable())) {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                return isSchemaCompatible(sourceValue, targetValue);
+            }
+
+            return true;
+        } else {
+            return false;
+        }
     }
 }

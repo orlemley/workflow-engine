@@ -2,22 +2,21 @@ package engine.integration;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+
+import engine.compilation.OldCompiledWorkflow;
+import engine.compilation.OldWorkflowCompiler;
+import engine.execution.*;
+import engine.workflow.WorkflowDefinition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
-import engine.compilation.ExecutionPlan;
-import engine.compilation.WorkflowCompiler;
-import engine.execution.TaskExecutor;
-import engine.execution.WorkflowExecutor;
-import engine.execution.WorkflowExecutionResult;
-import engine.execution.WorkflowStatus;
+
 import engine.graph.TopologicalSorter;
-import engine.interpolation.TaskOutputConverter;
+import engine.resolution.TaskOutputConverter;
 import engine.io.WorkflowJsonLoader;
-import engine.task.TaskRegistry;
+import engine.task.OldTaskRegistry;
 import engine.task.tasks.DefaultTasks;
 import engine.validation.WorkflowValidator;
-import engine.workflow.Workflow;
 
 class WorkflowIntegrationTest {
 
@@ -30,10 +29,10 @@ class WorkflowIntegrationTest {
 
         WorkflowJsonLoader workflowJsonLoader = new WorkflowJsonLoader();
 
-        Workflow workflow = workflowJsonLoader.loadFromJson(String.format(
+        WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromJson(String.format(
                 """
                 {
-                    "id": "template-workflow",
+                    "id": "template-workflowDefinition",
                     "tasks": [
                         {
                             "id": "task-1",
@@ -73,12 +72,12 @@ class WorkflowIntegrationTest {
                 filePath.toString().replace("\\", "/")
         ));
 
-        TaskRegistry registry = DefaultTasks.buildDefaultRegistry();
+        OldTaskRegistry registry = DefaultTasks.buildDefaultRegistry();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
-        ExecutionPlan plan = compiler.createPlan(workflow);
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
+        OldCompiledWorkflow plan = compiler.createPlan(workflowDefinition);
 
-        WorkflowExecutor executor = new WorkflowExecutor(registry, new TaskExecutor(), new TaskOutputConverter());
+        OldWorkflowExecutor executor = new OldWorkflowExecutor(registry, new OldTaskExecutor(), new TaskOutputConverter());
         WorkflowExecutionResult result = executor.execute(plan);
 
         assertEquals(WorkflowStatus.SUCCESS, result.getStatus());

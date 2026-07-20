@@ -1,7 +1,7 @@
 package engine.execution;
 
 public enum TaskStatus {
-    SUCCESS,
+    SUCCEEDED,
     FAILED,
     SKIPPED,
     CANCELLED

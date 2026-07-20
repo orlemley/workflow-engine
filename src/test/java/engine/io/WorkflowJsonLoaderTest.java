@@ -1,8 +1,8 @@
 package engine.io;
 
 import engine.policy.RetryStrategy;
-import engine.workflow.TaskDefinition;
-import engine.workflow.Workflow;
+import engine.workflowDefinition.TaskDefinition;
+import engine.workflowDefinition.WorkflowDefinition;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -13,7 +13,7 @@ class WorkflowJsonLoaderTest {
     void loadsWorkflowFromJsonString() throws Exception {
         String json = """
                 {
-                  "id": "workflow-1",
+                  "id": "workflowDefinition-1",
                   "tasks": [
                     {
                       "id": "task-1",
@@ -41,18 +41,18 @@ class WorkflowJsonLoaderTest {
 
         WorkflowJsonLoader loader = new WorkflowJsonLoader();
 
-        Workflow workflow = loader.loadFromJson(json);
+        WorkflowDefinition workflowDefinition = loader.loadFromJson(json);
 
-        assertEquals("workflow-1", workflow.getId());
-        assertEquals(2, workflow.getTaskDefinitions().size());
-        assertEquals(1, workflow.getDependencies().size());
+        assertEquals("workflowDefinition-1", workflowDefinition.getId());
+        assertEquals(2, workflowDefinition.getTaskDefinitions().size());
+        assertEquals(1, workflowDefinition.getDependencies().size());
     }
 
     @Test
     void missingRetryPolicyDefaultsToNone() throws Exception {
         String json = """
                 {
-                  "id": "workflow-1",
+                  "id": "workflowDefinition-1",
                   "tasks": [
                     {
                       "id": "task-1",
@@ -68,9 +68,9 @@ class WorkflowJsonLoaderTest {
 
         WorkflowJsonLoader loader = new WorkflowJsonLoader();
 
-        Workflow workflow = loader.loadFromJson(json);
+        WorkflowDefinition workflowDefinition = loader.loadFromJson(json);
 
-        TaskDefinition task = workflow.getTaskDefinitions().get("task-1");
+        TaskDefinition task = workflowDefinition.getTaskDefinitions().get("task-1");
 
         assertEquals(RetryStrategy.NONE, task.getRetryPolicy().getStrategy());
     }
@@ -79,7 +79,7 @@ class WorkflowJsonLoaderTest {
     void loadsFixedDelayRetryPolicy() throws Exception {
         String json = """
                 {
-                  "id": "workflow-1",
+                  "id": "workflowDefinition-1",
                   "tasks": [
                     {
                       "id": "task-1",
@@ -100,9 +100,9 @@ class WorkflowJsonLoaderTest {
 
         WorkflowJsonLoader loader = new WorkflowJsonLoader();
 
-        Workflow workflow = loader.loadFromJson(json);
+        WorkflowDefinition workflowDefinition = loader.loadFromJson(json);
 
-        TaskDefinition task = workflow.getTaskDefinitions().get("task-1");
+        TaskDefinition task = workflowDefinition.getTaskDefinitions().get("task-1");
 
         assertEquals(RetryStrategy.FIXED_DELAY, task.getRetryPolicy().getStrategy());
         assertEquals(3, task.getRetryPolicy().getMaxAttempts());
@@ -113,7 +113,7 @@ class WorkflowJsonLoaderTest {
     void throwsWhenRetryStrategyIsUnknown() {
         String json = """
                 {
-                  "id": "workflow-1",
+                  "id": "workflowDefinition-1",
                   "tasks": [
                     {
                       "id": "task-1",

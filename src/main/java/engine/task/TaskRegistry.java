@@ -26,12 +26,18 @@ public final class TaskRegistry {
         return registrations.containsKey(type);
     }
 
-    public Optional<TaskTypeRegistration<?, ?>> getType(TaskType type) {
+    public TaskTypeRegistration<?, ?> getRegistration(TaskType type) {
         if (type == null) {
             throw new IllegalArgumentException("Task type cannot be null");
         }
 
-        return Optional.ofNullable(registrations.get(type));
+        TaskTypeRegistration<?, ?> registration = registrations.get(type);
+
+        if (registration ==  null) {
+            throw new IllegalArgumentException("Task registry does not contain type: " + type.getName() + " Version " + type.getName());
+        }
+
+        return registration;
     }
 
     public Set<TaskType> getRegisteredTaskTypes() {

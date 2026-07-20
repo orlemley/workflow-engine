@@ -7,15 +7,15 @@ import engine.task.TaskResult;
 import engine.task.WorkflowTask;
 import engine.policy.RetryPolicy;
 
-class TaskExecutorTest {
+class OldTaskExecutorTest {
 
     @Test
     void successfulTaskReturnsSuccessResult() {
-        TaskExecutor taskExecutor = new TaskExecutor();
+        OldTaskExecutor oldTaskExecutor = new OldTaskExecutor();
 
         WorkflowTask task = new SuccessTestTask();
 
-        TaskExecutionResult result = taskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.none());
+        TaskExecutionResult result = oldTaskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.none());
 
         assertEquals(TaskStatus.SUCCESS, result.getStatus());
         assertEquals("success output", result.getOutput());
@@ -23,35 +23,35 @@ class TaskExecutorTest {
 
     @Test
     void failingTaskReturnsFailedResult() {
-        TaskExecutor taskExecutor = new TaskExecutor();
+        OldTaskExecutor oldTaskExecutor = new OldTaskExecutor();
 
         WorkflowTask task = new FailureTestTask();
 
-        TaskExecutionResult result = taskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.none());
+        TaskExecutionResult result = oldTaskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.none());
 
         assertEquals(TaskStatus.FAILED, result.getStatus());
-        assertEquals("failure message", result.getErrorMessage());
+        assertEquals("failure message", result.getMessage());
     }
 
     @Test
     void throwingTaskReturnsFailedResult() {
-        TaskExecutor taskExecutor = new TaskExecutor();
+        OldTaskExecutor oldTaskExecutor = new OldTaskExecutor();
 
         WorkflowTask task = new ThrowTestTask();
 
-        TaskExecutionResult result = taskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.none());
+        TaskExecutionResult result = oldTaskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.none());
 
         assertEquals(TaskStatus.FAILED, result.getStatus());
-        assertTrue(result.getErrorMessage().contains("thrown exception"));
+        assertTrue(result.getMessage().contains("thrown exception"));
     }
 
     @Test
     void failThenSucceedTaskSucceedsWhenEnoughAttempts() {
-        TaskExecutor taskExecutor = new TaskExecutor();
+        OldTaskExecutor oldTaskExecutor = new OldTaskExecutor();
 
         WorkflowTask task = new FailThenSucceedTestTask();
 
-        TaskExecutionResult result = taskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.fixedDelay(3, 0));
+        TaskExecutionResult result = oldTaskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.fixedDelay(3, 0));
 
         assertEquals(TaskStatus.SUCCESS, result.getStatus());
         assertEquals("Succeeded on attempt 3", result.getOutput());
@@ -59,14 +59,14 @@ class TaskExecutorTest {
 
     @Test
     void failThenSucceedTaskFailsWhenNotEnoughAttempts() {
-        TaskExecutor taskExecutor = new TaskExecutor();
+        OldTaskExecutor oldTaskExecutor = new OldTaskExecutor();
 
         WorkflowTask task = new FailThenSucceedTestTask();
 
-        TaskExecutionResult result = taskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.fixedDelay(2, 0));
+        TaskExecutionResult result = oldTaskExecutor.execute("task-1", task, new TaskContext(), RetryPolicy.fixedDelay(2, 0));
 
         assertEquals(TaskStatus.FAILED, result.getStatus());
-        assertEquals("Failed attempt 2", result.getErrorMessage());
+        assertEquals("Failed attempt 2", result.getMessage());
     }
 
     private static class SuccessTestTask implements WorkflowTask {

@@ -11,7 +11,7 @@ class TaskRegistryTest {
 
     @Test
     void hasRegisteredReturnsTrueForRegisteredType() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
@@ -20,14 +20,14 @@ class TaskRegistryTest {
 
     @Test
     void hasRegisteredReturnsFalseForUnknownType() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         assertFalse(registry.hasRegistered("unknown"));
     }
 
     @Test
     void createTaskUsesMatchingFactory() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
@@ -45,7 +45,7 @@ class TaskRegistryTest {
 
     @Test
     void createTaskThrowsForUnknownType() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         TaskDefinition definition = new TaskDefinition(
                 "task-1",

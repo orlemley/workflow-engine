@@ -1,52 +1,53 @@
 package engine.validation;
 
 import java.util.Map;
+
+import engine.task.OldTaskRegistry;
+import engine.workflow.WorkflowDefinition;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import engine.policy.RetryPolicy;
-import engine.task.TaskRegistry;
 import engine.task.tasks.PrintMessageTaskFactory;
 import engine.workflow.TaskDefinition;
-import engine.workflow.Workflow;
 
 class WorkflowValidatorTest {
 
     @Test
     void validWorkflowPassesValidation() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-1",
                 "print.message",
                 Map.of("message", "start"),
                 RetryPolicy.none()
         ));
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-2",
                 "print.message",
                 Map.of("message", "end"),
                 RetryPolicy.none()
         ));
 
-        workflow.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-1", "task-2");
 
         WorkflowValidator validator = new WorkflowValidator(registry);
 
-        assertDoesNotThrow(() -> validator.validate(workflow));
+        assertDoesNotThrow(() -> validator.validate(workflowDefinition));
     }
 
     @Test
     void throwsWhenTaskTypeIsNotRegistered() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-1",
                 "unknown",
                 Map.of(),
@@ -55,72 +56,72 @@ class WorkflowValidatorTest {
 
         WorkflowValidator validator = new WorkflowValidator(registry);
 
-        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflow));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflowDefinition));
     }
 
     @Test
     void throwsWhenDependencyHasMissingFromTask() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-2",
                 "print.message",
                 Map.of("message", "end"),
                 RetryPolicy.none()
         ));
 
-        workflow.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-1", "task-2");
 
         WorkflowValidator validator = new WorkflowValidator(registry);
 
-        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflow));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflowDefinition));
     }
 
     @Test
     void throwsWhenDependencyHasMissingToTask() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-1",
                 "print.message",
                 Map.of("message", "start"),
                 RetryPolicy.none()
         ));
 
-        workflow.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-1", "task-2");
 
         WorkflowValidator validator = new WorkflowValidator(registry);
 
-        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflow));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflowDefinition));
     }
 
     @Test
     void throwsWhenTaskDependsOnItself() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-1",
                 "print.message",
                 Map.of("message", "test"),
                 RetryPolicy.none()
         ));
 
-        workflow.addDependency("task-1", "task-1");
+        workflowDefinition.addDependency("task-1", "task-1");
 
         WorkflowValidator validator = new WorkflowValidator(registry);
 
-        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflow));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(workflowDefinition));
     }
 }

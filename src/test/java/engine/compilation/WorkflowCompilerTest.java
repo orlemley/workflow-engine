@@ -1,95 +1,95 @@
 package engine.compilation;
 
+import engine.task.OldTaskRegistry;
+import engine.workflow.WorkflowDefinition;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 import java.util.Map;
 import engine.graph.TopologicalSorter;
 import engine.policy.RetryPolicy;
-import engine.task.TaskRegistry;
 import engine.task.tasks.PrintMessageTaskFactory;
 import engine.validation.WorkflowValidator;
 import engine.workflow.TaskDefinition;
-import engine.workflow.Workflow;
 
 class WorkflowCompilerTest {
     @Test
     void compileReturnsExecutionPlanForValidWorkflow() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-1",
                 "print.message",
                 Map.of("message", "start"),
                 RetryPolicy.none()
         ));
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-2",
                 "print.message",
                 Map.of("message", "end"),
                 RetryPolicy.none()
         ));
 
-        workflow.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-1", "task-2");
 
-        WorkflowCompiler compiler = new WorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
 
-        ExecutionPlan plan = compiler.createPlan(workflow);
+        OldCompiledWorkflow plan = compiler.createPlan(workflowDefinition);
 
-        assertSame(workflow, plan.getWorkflow());
+        assertSame(workflowDefinition, plan.getWorkflow());
         assertEquals(List.of("task-1", "task-2"), plan.getExecutionOrder());
     }
 
     @Test
     void compileThrowsForInvalidWorkflow() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-1",
                 "unknown",
                 Map.of(),
                 RetryPolicy.none()
         ));
 
-        WorkflowCompiler compiler = new WorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
 
-        assertThrows(IllegalArgumentException.class, () -> compiler.createPlan(workflow));
+        assertThrows(IllegalArgumentException.class, () -> compiler.createPlan(workflowDefinition));
     }
 
     @Test
     void compileThrowsForCyclicWorkflow() {
-        TaskRegistry registry = new TaskRegistry();
+        OldTaskRegistry registry = new OldTaskRegistry();
 
         registry.register("print.message", new PrintMessageTaskFactory());
 
-        Workflow workflow = new Workflow("workflow-1");
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-1",
                 "print.message",
                 Map.of("message", "start"),
                 RetryPolicy.none()
         ));
 
-        workflow.addTask(new TaskDefinition(
+        workflowDefinition.addTask(new TaskDefinition(
                 "task-2",
                 "print.message",
                 Map.of("message", "end"),
                 RetryPolicy.none()
         ));
 
-        workflow.addDependency("task-1", "task-2");
-        workflow.addDependency("task-2", "task-1");
+        workflowDefinition.addDependency("task-1", "task-2");
+        workflowDefinition.addDependency("task-2", "task-1");
 
-        WorkflowCompiler compiler = new WorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
+        OldWorkflowCompiler compiler = new OldWorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
 
-        assertThrows(IllegalArgumentException.class, () -> compiler.createPlan(workflow));
+        assertThrows(IllegalArgumentException.class, () -> compiler.createPlan(workflowDefinition));
     }
 }
