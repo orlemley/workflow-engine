@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.Optional;
 import java.util.Collections;
 
-public final class TaskRegistry {
+public class TaskRegistry {
 
     private final Map<TaskType, TaskTypeRegistration<?, ?>> registrations;
 

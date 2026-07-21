@@ -1,5 +1,7 @@
 package engine.compilation;
 
+import java.util.Objects;
+
 public class OutputReference {
     private final String taskId;
     private final String outputName;
@@ -17,11 +19,29 @@ public class OutputReference {
         this.outputName = outputName;
     }
 
-    public String getTaskId() {
-        return taskId;
+    @Override
+    public boolean equals(Object object) {
+        if (this == object) {
+            return true;
+        }
+
+        if (!(object instanceof OutputReference)) {
+            return false;
+        }
+
+        OutputReference outputReference = (OutputReference) object;
+
+        return taskId.equals(outputReference.taskId)
+                && outputName.equals(outputReference.outputName);
     }
 
-    public String getOutputName() {
-        return outputName;
+    @Override
+    public int hashCode() {
+        return Objects.hash(taskId, outputName);
+    }
+
+    @Override
+    public String toString() {
+        return taskId + "." + outputName;
     }
 }
