@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import java.nio.file.InvalidPathException;
 import engine.execution.TaskInputMapper;
 
-public final class ReadFileInputMapper implements TaskInputMapper<ReadFileInput> {
+public class ReadFileInputMapper implements TaskInputMapper<ReadFileInput> {
 
     @Override
     public ReadFileInput map(Map<String, Object> resolvedInput) {

@@ -7,7 +7,7 @@ import engine.compilation.value.*;
 
 public class OutputValidator {
     public void validate(String outputPath, Object value, ValueSchema outputSchema) {
-        if (value == null) {
+        if (value == null || value.equals(Map.of()) || value.equals(List.of())) {
             if (!(outputSchema.isNullable())) {
                 throw new WorkflowExecutionException("Output field " + outputPath + " has a null value but not a nullable field");
             }

@@ -36,6 +36,16 @@ public class ReferenceCollector {
             return;
         }
 
+        if (value instanceof TemplateValue) {
+            for (TemplatePart templatePart : ((TemplateValue) value).getTemplateParts()) {
+                if (templatePart instanceof OutputReferenceTemplatePart) {
+                    outputReferences.add(((OutputReferenceTemplatePart) templatePart).getOutputReference());
+                }
+            }
+
+            return;
+        }
+
         if (value instanceof ObjectValue objectValue) {
             for (CompiledValue nestedValue : objectValue.getFields().values()) {
                 collectInto(nestedValue, outputReferences);

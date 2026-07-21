@@ -28,7 +28,7 @@ public class TaskExecutionResult {
     }
 
     public static TaskExecutionResult success(String taskId, Map<String, Object> output, int attemptCount) {
-        return new TaskExecutionResult(taskId, TaskStatus.SUCCESS, output, attemptCount, null, null);
+        return new TaskExecutionResult(taskId, TaskStatus.SUCCEEDED, output, attemptCount, null, null);
     }
 
     public static TaskExecutionResult failure(String taskId, int attemptCount, Throwable error) {

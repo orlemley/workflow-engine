@@ -20,7 +20,7 @@ import engine.execution.TaskExecutionResult;
 import engine.execution.TaskStatus;
 import engine.state.WorkflowState;
 
-public final class TaskInputResolver {
+public class TaskInputResolver {
 
     public Map<String, Object> resolve(CompiledTaskInput taskInput, WorkflowState workflowState) {
         if (taskInput == null) {
@@ -68,7 +68,7 @@ public final class TaskInputResolver {
 
             TaskExecutionResult taskExecutionResult = workflowState.getTaskExecutionResult(referencedTaskId);
 
-            if (taskExecutionResult.getStatus() != TaskStatus.SUCCESS) {
+            if (taskExecutionResult.getStatus() != TaskStatus.SUCCEEDED) {
                 throw new IllegalStateException("Referenced task did not succeed: " + referencedTaskId);
             }
 
@@ -123,7 +123,7 @@ public final class TaskInputResolver {
 
                 TaskExecutionResult taskExecutionResult = workflowState.getTaskExecutionResult(referencedTaskId);
 
-                if (taskExecutionResult.getStatus() != TaskStatus.SUCCESS) {
+                if (taskExecutionResult.getStatus() != TaskStatus.SUCCEEDED) {
                     throw new IllegalStateException("Referenced task did not succeed: " + referencedTaskId);
                 }
 

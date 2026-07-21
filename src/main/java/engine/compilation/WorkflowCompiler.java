@@ -11,19 +11,20 @@ import java.util.Collections;
 
 import engine.graph.TopologicalSorter;
 import engine.policy.RetryPolicy;
-import engine.task.OldTaskRegistry;
+import engine.task.TaskRegistry;
 import engine.task.TaskType;
+import engine.task.TaskTypeRegistration;
 import engine.workflow.Dependency;
 import engine.workflow.WorkflowDefinition;
 import engine.workflow.TaskDefinition;
 
 public class WorkflowCompiler {
 
-    private final OldTaskRegistry taskRegistry;
+    private final TaskRegistry taskRegistry;
     private final TopologicalSorter topologicalSorter;
     private final ReferenceCollector referenceCollector;
 
-    public WorkflowCompiler(OldTaskRegistry taskRegistry, TopologicalSorter topologicalSorter, ReferenceCollector referenceCollector) {
+    public WorkflowCompiler(TaskRegistry taskRegistry, TopologicalSorter topologicalSorter, ReferenceCollector referenceCollector) {
         if (taskRegistry == null) {
             throw new IllegalArgumentException("Task registry cannot be null");
         }
@@ -41,7 +42,7 @@ public class WorkflowCompiler {
         this.referenceCollector = referenceCollector;
     }
 
-    public OldCompiledWorkflow compile(WorkflowDefinition workflowDefinition) {
+    public CompiledWorkflow compile(WorkflowDefinition workflowDefinition) {
         if (workflowDefinition == null) {
             throw new IllegalArgumentException("Workflow definition cannot be null");
         }
@@ -91,9 +92,9 @@ public class WorkflowCompiler {
                 throw new WorkflowCompilationException("Task id cannot be null or blank");
             }
 
-            String taskType = rawTaskDefinition.getType();
+            TaskType taskType = rawTaskDefinition.getType();
 
-            if (taskType == null || taskType.isBlank()) {
+            if (taskType == null) {
                 throw new WorkflowCompilationException("Task '" + taskId + "' has no task type");
             }
 
@@ -140,9 +141,11 @@ public class WorkflowCompiler {
                 throw new WorkflowCompilationException("Retry policy initial delay ms cannot be less than 0: " + taskId);
             }
 
-            TaskInputCompiler taskInputCompiler = taskRegistry.getTaskInputCompiler();
+            TaskTypeRegistration registration = taskRegistry.getRegistration(taskType);
 
-            TaskCompilationContext taskCompilationContext = new TaskCompilationContext(taskId, taskDefinitions);
+            TaskInputCompiler taskInputCompiler = registration.getInputCompiler();
+
+            TaskCompilationContext taskCompilationContext = new TaskCompilationContext(taskId, taskDefinitions, taskRegistry);
 
             CompiledTaskInput compiledTaskInput = taskInputCompiler.compileInput(taskDefinition, taskCompilationContext);
 

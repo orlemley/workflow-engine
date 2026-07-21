@@ -27,8 +27,8 @@ public class ObjectSchema implements ValueSchema {
         return new ObjectSchema(schemaMap, null, false, nullable);
     }
 
-    public static ObjectSchema open(Map<String, ValueSchema> schemaMap, ValueSchema unknownValuesSchema, boolean allowUnknownValues, boolean nullable) {
-        return new ObjectSchema(schemaMap, unknownValuesSchema, allowUnknownValues, nullable);
+    public static ObjectSchema open(Map<String, ValueSchema> schemaMap, ValueSchema unknownValuesSchema, boolean nullable) {
+        return new ObjectSchema(schemaMap, unknownValuesSchema, true, nullable);
     }
 
     public Map<String, ValueSchema> getSchemaMap() {

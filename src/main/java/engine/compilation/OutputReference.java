@@ -19,6 +19,14 @@ public class OutputReference {
         this.outputName = outputName;
     }
 
+    public String getTaskId() {
+        return taskId;
+    }
+
+    public String getOutputName() {
+        return outputName;
+    }
+
     @Override
     public boolean equals(Object object) {
         if (this == object) {

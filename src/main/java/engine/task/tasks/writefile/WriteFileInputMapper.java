@@ -6,7 +6,7 @@ import java.nio.file.InvalidPathException;
 import engine.execution.TaskInputMapper;
 import engine.task.tasks.WriteMode;
 
-public final class WriteFileInputMapper implements TaskInputMapper<WriteFileInput> {
+public class WriteFileInputMapper implements TaskInputMapper<WriteFileInput> {
 
     @Override
     public WriteFileInput map(Map<String, Object> resolvedInput) {

@@ -7,19 +7,17 @@ import engine.execution.TaskAttemptExecutor;
 import engine.execution.TaskAttemptResult;
 import engine.execution.TaskExecutionContext;
 
-public final class ReadFileTaskAttemptExecutor implements TaskAttemptExecutor<ReadFileInput> {
+public class ReadFileTaskAttemptExecutor implements TaskAttemptExecutor<ReadFileInput, ReadFileOutput> {
 
     @Override
-    public <O> TaskAttemptResult<O> execute(ReadFileInput input, TaskExecutionContext taskExecutionContext) {
+    public TaskAttemptResult<ReadFileOutput> execute(ReadFileInput input, TaskExecutionContext taskExecutionContext) {
         try {
             Path path = input.getPath();
 
             String text = Files.readString(path);
 
             return TaskAttemptResult.success(
-                    new ReadFileOutput(
-                        path.toString()
-                    )
+                    new ReadFileOutput(path)
             );
         } catch (IOException exception) {
             return TaskAttemptResult.failure(exception);
