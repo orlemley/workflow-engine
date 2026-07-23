@@ -1,0 +1,87 @@
+package engine.support;
+
+import engine.compilation.CompiledTask;
+import engine.compilation.CompiledTaskInput;
+import engine.compilation.CompiledWorkflow;
+import engine.compilation.ValueCompiler;
+import engine.compilation.value.IntegerSchema;
+import engine.compilation.value.ObjectSchema;
+import engine.compilation.value.ObjectValue;
+import engine.compilation.value.StringSchema;
+import engine.policy.RetryPolicy;
+import engine.state.WorkflowState;
+import engine.support.implementations.basic.*;
+import engine.support.implementations.failthensucceed.*;
+import engine.task.TaskType;
+import engine.task.TaskTypeRegistration;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+public final class TestHelpers {
+    public static TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput> createBasicTestRegistration(TaskType type) {
+        return new TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput>(
+                type,
+                ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true),
+                ObjectSchema.restricted(Map.of("exampleOutput", StringSchema.open(true)), true),
+                new ExampleTaskInputCompiler("task-1", ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
+                new ExampleTaskInputMapper(),
+                new ExampleTaskOutputMapper(),
+                new ExampleTaskAttemptExecutor()
+        );
+    }
+
+    public static TaskTypeRegistration<ExampleFailThenSucceedTaskInput, ExampleFailThenSucceedTaskOutput> createFailThenSucceedTestRegistration(TaskType type) {
+        return new TaskTypeRegistration<ExampleFailThenSucceedTaskInput, ExampleFailThenSucceedTaskOutput>(
+                type,
+                ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true),
+                ObjectSchema.restricted(Map.of("exampleOutput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true),
+                new ExampleFailThenSucceedTaskInputCompiler("task-1", ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true), new ValueCompiler()),
+                new ExampleFailThenSucceedTaskInputMapper(),
+                new ExampleFailThenSucceedTaskOutputMapper(),
+                new ExampleFailThenSucceedTaskAttemptExecutor()
+        );
+    }
+
+    public static TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput> createSchemaMismatchTestRegistration(TaskType type) {
+        return new TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput>(
+                type,
+                ObjectSchema.restricted(Map.of("exampleInput", IntegerSchema.open(true)), true),
+                ObjectSchema.restricted(Map.of("exampleOutput", IntegerSchema.open(true)), true),
+                new ExampleTaskInputCompiler("task-1", ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
+                new ExampleTaskInputMapper(),
+                new ExampleTaskOutputMapper(),
+                new ExampleTaskAttemptExecutor()
+        );
+    }
+
+    public static CompiledWorkflow createTestWorkflow() {
+        CompiledTask task1 = new CompiledTask("task-1", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
+        CompiledTask task2 = new CompiledTask("task-2", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
+
+        return new CompiledWorkflow(
+                "workflow",
+                Map.of("task-1", task1, "task-2", task2),
+                Map.of(
+                        "task-1", Set.of(),
+                        "task-2", Set.of("task-1")
+                ),
+                Map.of(
+                        "task-1", Set.of("task-2"),
+                        "task-2", Set.of()
+                ),
+                List.of("task-1", "task-2")
+        );
+    }
+
+    public static WorkflowState createTestWorkflowState() {
+        TaskType type = new TaskType("test", 1);
+        CompiledTask task1 = new CompiledTask("task-1", type, new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
+        CompiledTask task2 = new CompiledTask("task-2", type, new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
+        CompiledWorkflow workflow = new CompiledWorkflow("workflow-1", Map.of("task-1", task1, "task-2", task2),
+                Map.of("task-1", Set.of(), "task-2", Set.of()),
+                Map.of("task-1", Set.of(), "task-2", Set.of()), List.of("task-1", "task-2"));
+        return new WorkflowState(workflow);
+    }
+}
