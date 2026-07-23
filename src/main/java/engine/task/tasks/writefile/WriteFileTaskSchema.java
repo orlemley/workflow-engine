@@ -1,11 +1,10 @@
 package engine.task.tasks.writefile;
 
+import java.util.Map;
+import java.util.Set;
 import engine.compilation.value.IntegerSchema;
 import engine.compilation.value.ObjectSchema;
 import engine.compilation.value.StringSchema;
-
-import java.util.Map;
-import java.util.Set;
 
 public class WriteFileTaskSchema {
     private static final ObjectSchema inputSchema = ObjectSchema.restricted(

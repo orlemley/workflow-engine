@@ -5,6 +5,7 @@ import engine.task.TaskRegistry;
 import engine.task.TaskRegistryBuilder;
 import engine.task.TaskType;
 import engine.task.TaskTypeRegistration;
+import engine.task.tasks.printmessage.*;
 import engine.task.tasks.readfile.*;
 import engine.task.tasks.writefile.*;
 
@@ -18,6 +19,18 @@ public class DefaultTaskRegistryCreator {
     }
 
     public TaskRegistryBuilder registerInto(TaskRegistryBuilder taskRegistryBuilder) {
+        taskRegistryBuilder.register(
+                new TaskTypeRegistration<PrintMessageTaskInput, PrintMessageTaskOutput>(
+                        new TaskType("print.message", 1),
+                        PrintMessageTaskSchema.getInputSchema(),
+                        PrintMessageTaskSchema.getOutputSchema(),
+                        new PrintMessageTaskInputCompiler(PrintMessageTaskSchema.getInputSchema(), new ValueCompiler()),
+                        new PrintMessageTaskInputMapper(),
+                        new PrintMessageTaskOutputMapper(),
+                        new PrintMessageTaskAttemptExecutor()
+                )
+        );
+
         taskRegistryBuilder.register(
                 new TaskTypeRegistration<ReadFileTaskInput, ReadFileTaskOutput>(
                         new TaskType("file.read", 1),
