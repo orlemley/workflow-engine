@@ -10,7 +10,6 @@ import engine.workflow.TaskDefinition;
 import engine.workflow.WorkflowDefinition;
 
 class TopologicalSorterTest {
-
     private final TopologicalSorter sorter = new TopologicalSorter();
 
     @Test

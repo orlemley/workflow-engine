@@ -12,6 +12,10 @@ public enum TaskState {
     CANCELLED;
 
     public static TaskState from(TaskStatus taskStatus) {
+        if (taskStatus == null) {
+            throw new IllegalArgumentException("Task status cannot be null");
+        }
+
         switch(taskStatus) {
             case SUCCEEDED:
                 return TaskState.SUCCEEDED;

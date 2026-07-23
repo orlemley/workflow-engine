@@ -114,7 +114,7 @@ public class TaskInputResolver {
         for (TemplatePart templatePart : template.getTemplateParts()) {
             if (templatePart instanceof StringTemplatePart) {
                 StringTemplatePart stringTemplatePart = (StringTemplatePart) templatePart;
-                resolvedTemplate.append(stringTemplatePart);
+                resolvedTemplate.append(stringTemplatePart.getText());
             } else if (templatePart instanceof OutputReferenceTemplatePart) {
                 OutputReferenceTemplatePart outputReferenceTemplatePart = (OutputReferenceTemplatePart) templatePart;
                 OutputReference outputReference = outputReferenceTemplatePart.getOutputReference();
