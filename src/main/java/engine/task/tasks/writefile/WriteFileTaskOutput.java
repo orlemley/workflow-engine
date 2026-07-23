@@ -2,12 +2,12 @@ package engine.task.tasks.writefile;
 
 import java.nio.file.Path;
 
-public class WriteFileOutput {
+public class WriteFileTaskOutput {
     private final Path path;
     private final String text;
     private final int length;
 
-    public WriteFileOutput(Path path, String text, int length) {
+    public WriteFileTaskOutput(Path path, String text, int length) {
         if (path == null) {
             throw new IllegalArgumentException("Path cannot be null");
         }

@@ -5,10 +5,10 @@ import java.nio.file.Path;
 import java.nio.file.InvalidPathException;
 import engine.execution.TaskInputMapper;
 
-public class ReadFileInputMapper implements TaskInputMapper<ReadFileInput> {
+public class ReadFileTaskInputMapper implements TaskInputMapper<ReadFileTaskInput> {
 
     @Override
-    public ReadFileInput map(Map<String, Object> resolvedInput) {
+    public ReadFileTaskInput map(Map<String, Object> resolvedInput) {
         if (resolvedInput == null) {
             throw new IllegalArgumentException("Resolved input cannot be null");
         }
@@ -29,6 +29,6 @@ public class ReadFileInputMapper implements TaskInputMapper<ReadFileInput> {
             throw new IllegalArgumentException("Resolved input 'path' is invalid: " + stringPath);
         }
 
-        return new ReadFileInput(path);
+        return new ReadFileTaskInput(path);
     }
 }

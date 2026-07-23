@@ -4,12 +4,12 @@ import engine.task.tasks.WriteMode;
 
 import java.nio.file.Path;
 
-public class WriteFileInput {
+public class WriteFileTaskInput {
     private final Path path;
     private final String text;
     private final WriteMode mode;
 
-    public WriteFileInput(Path path, String text, WriteMode mode) {
+    public WriteFileTaskInput(Path path, String text, WriteMode mode) {
         if (path == null) {
             throw new IllegalArgumentException("Path cannot be null");
         }

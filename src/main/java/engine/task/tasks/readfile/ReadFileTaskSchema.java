@@ -6,14 +6,14 @@ import engine.compilation.value.StringSchema;
 import java.util.Map;
 
 public class ReadFileTaskSchema {
-    private static final ObjectSchema inputSchema = ObjectSchema.strict(
+    private static final ObjectSchema inputSchema = ObjectSchema.restricted(
             Map.of(
-                    "patb", StringSchema.open(false)
+                    "path", StringSchema.open(false)
             ),
             false
     );
 
-    private static final ObjectSchema outputSchema = ObjectSchema.strict(
+    private static final ObjectSchema outputSchema = ObjectSchema.restricted(
             Map.of(
                     "path", StringSchema.open(false)
             ),

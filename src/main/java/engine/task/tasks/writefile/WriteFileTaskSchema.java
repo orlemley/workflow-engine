@@ -8,16 +8,16 @@ import java.util.Map;
 import java.util.Set;
 
 public class WriteFileTaskSchema {
-    private static final ObjectSchema inputSchema = ObjectSchema.strict(
+    private static final ObjectSchema inputSchema = ObjectSchema.restricted(
             Map.of(
-                    "patb", StringSchema.open(false),
+                    "path", StringSchema.open(false),
                     "text", StringSchema.open(false),
                     "mode", StringSchema.restricted(Set.of("write", "append"), true)
             ),
             false
     );
 
-    private static final ObjectSchema outputSchema = ObjectSchema.strict(
+    private static final ObjectSchema outputSchema = ObjectSchema.restricted(
             Map.of(
                     "path", StringSchema.open(false),
                     "text", StringSchema.open(false),

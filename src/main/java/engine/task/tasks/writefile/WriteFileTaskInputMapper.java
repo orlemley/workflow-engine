@@ -6,10 +6,10 @@ import java.nio.file.InvalidPathException;
 import engine.execution.TaskInputMapper;
 import engine.task.tasks.WriteMode;
 
-public class WriteFileInputMapper implements TaskInputMapper<WriteFileInput> {
+public class WriteFileTaskInputMapper implements TaskInputMapper<WriteFileTaskInput> {
 
     @Override
-    public WriteFileInput map(Map<String, Object> resolvedInput) {
+    public WriteFileTaskInput map(Map<String, Object> resolvedInput) {
         if (resolvedInput == null) {
             throw new IllegalArgumentException("Resolved input cannot be null");
         }
@@ -59,6 +59,6 @@ public class WriteFileInputMapper implements TaskInputMapper<WriteFileInput> {
                 throw new IllegalArgumentException("Field 'mode' contains illegal value: " + stringMode);
         }
 
-        return new WriteFileInput(path, text, mode);
+        return new WriteFileTaskInput(path, text, mode);
     }
 }

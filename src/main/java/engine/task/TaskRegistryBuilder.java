@@ -13,7 +13,7 @@ public class TaskRegistryBuilder {
 
         TaskType type = registration.getType();
 
-        if(registrations.containsKey(registration)) {
+        if(registrations.containsKey(type)) {
             throw new IllegalArgumentException("Registration of duplicate task type not allowed: " + type.getName() + "Version " + type.getVersion());
         } else {
             registrations.put(type, registration);

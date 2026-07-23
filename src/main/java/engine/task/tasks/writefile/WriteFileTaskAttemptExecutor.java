@@ -10,10 +10,10 @@ import engine.execution.TaskAttemptResult;
 import engine.execution.TaskExecutionContext;
 import engine.task.tasks.WriteMode;
 
-public class WriteFileTaskAttemptExecutor implements TaskAttemptExecutor<WriteFileInput, WriteFileOutput> {
+public class WriteFileTaskAttemptExecutor implements TaskAttemptExecutor<WriteFileTaskInput, WriteFileTaskOutput> {
 
     @Override
-    public TaskAttemptResult<WriteFileOutput> execute(WriteFileInput input, TaskExecutionContext taskExecutionContext) {
+    public TaskAttemptResult<WriteFileTaskOutput> execute(WriteFileTaskInput input, TaskExecutionContext taskExecutionContext) {
         try {
             Path parent = input.getPath().getParent();
 
@@ -37,7 +37,7 @@ public class WriteFileTaskAttemptExecutor implements TaskAttemptExecutor<WriteFi
             }
 
             return TaskAttemptResult.success(
-                    new WriteFileOutput(
+                    new WriteFileTaskOutput(
                             path,
                             text,
                             text.getBytes(StandardCharsets.UTF_8).length
