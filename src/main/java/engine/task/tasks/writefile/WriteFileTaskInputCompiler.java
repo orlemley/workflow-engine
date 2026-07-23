@@ -11,15 +11,10 @@ import engine.compilation.ValueCompiler;
 import engine.workflow.TaskDefinition;
 
 public class WriteFileTaskInputCompiler implements TaskInputCompiler {
-    private final String taskId;
     private final ObjectSchema schema;
     private final ValueCompiler valueCompiler;
 
-    public WriteFileTaskInputCompiler(String taskId, ObjectSchema schema, ValueCompiler valueCompiler) {
-        if (taskId == null || taskId.isBlank()) {
-            throw new IllegalArgumentException("Tsak id cannot be null or blank");
-        }
-
+    public WriteFileTaskInputCompiler(ObjectSchema schema, ValueCompiler valueCompiler) {
         if (schema == null) {
             throw new IllegalArgumentException("Schema cannot be null");
         }
@@ -28,13 +23,22 @@ public class WriteFileTaskInputCompiler implements TaskInputCompiler {
             throw new IllegalArgumentException("Value compiler cannot be null");
         }
 
-        this.taskId = taskId;
         this.schema = schema;
         this.valueCompiler = valueCompiler;
     }
 
     @Override
     public CompiledTaskInput compileInput(TaskDefinition definition, TaskCompilationContext context) {
+        if (definition == null) {
+            throw new IllegalArgumentException("Task definition cannot be null");
+        }
+
+        String taskId = definition.getId();
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
         Map<String, Object> modifiedConfig = new HashMap<>(definition.getConfig());
 
         if (modifiedConfig.get("mode") == null) {

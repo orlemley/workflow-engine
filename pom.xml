@@ -5,8 +5,8 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>engine</groupId>
-    <artifactId>workflowDefinition-engine</artifactId>
-    <version>0.2.0</version>
+    <artifactId>workflow-engine</artifactId>
+    <version>0.3.0</version>
 
     <properties>
         <maven.compiler.source>17</maven.compiler.source>
@@ -48,7 +48,7 @@
                             <goal>shade</goal>
                         </goals>
                         <configuration>
-                            <finalName>workflowDefinition-engine</finalName>
+                            <finalName>workflow-engine</finalName>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                                     <mainClass>engine.cli.Main</mainClass>
