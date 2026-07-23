@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 
 class OutputValidatorTest {
-
     private final OutputValidator validator = new OutputValidator();
 
     @Test
@@ -50,7 +49,7 @@ class OutputValidatorTest {
 
     @Test
     void validatesObjectWithMultipleElements() {
-        ObjectSchema schema = ObjectSchema.strict(
+        ObjectSchema schema = ObjectSchema.restricted(
                 Map.of(
                         "text", StringSchema.open(false),
                         "boolean", new BooleanSchema(false)
@@ -68,7 +67,7 @@ class OutputValidatorTest {
 
     @Test
     void throwsIfUnknownObjectField() {
-        ObjectSchema schema = ObjectSchema.strict(
+        ObjectSchema schema = ObjectSchema.restricted(
                 Map.of(
                         "text", StringSchema.open(false)
                 ),
@@ -102,7 +101,7 @@ class OutputValidatorTest {
 
     @Test
     void throwsIfMissingRequiredObjectField() {
-        ObjectSchema schema = ObjectSchema.strict(
+        ObjectSchema schema = ObjectSchema.restricted(
                 Map.of(
                         "text",
                         StringSchema.open(false)
@@ -113,4 +112,3 @@ class OutputValidatorTest {
         assertThrows(WorkflowExecutionException.class, () -> validator.validate("task-1.output", Map.of(), schema));
     }
 }
-

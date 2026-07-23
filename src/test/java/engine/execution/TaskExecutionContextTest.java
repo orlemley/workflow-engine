@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TaskExecutionContextTest {
-
     @Test
     void storesTaskIdAndAttempt() {
         TaskExecutionContext context = new TaskExecutionContext("task-1", 2);

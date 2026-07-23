@@ -51,7 +51,7 @@ public class TaskExecutor {
             throw new IllegalArgumentException("Output schema cannot be null");
         }
 
-        int maxAttempts = retryPolicy.getMaxAttempts();;
+        int maxAttempts = retryPolicy.getMaxAttempts();
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             TaskExecutionContext taskExecutionContext = new TaskExecutionContext(taskId, attempt);
@@ -66,9 +66,9 @@ public class TaskExecutor {
 
             if (taskAttemptResult.isSuccess()) {
                 try {
-                    outputValidator.validate(taskId + ".output", taskAttemptResult.getOutput(), outputSchema);
-
                     Map<String, Object> outputMap = taskOutputMapper.map(taskAttemptResult.getOutput());
+
+                    outputValidator.validate(taskId + ".output", outputMap, outputSchema);
 
                     return TaskExecutionResult.success(taskId, outputMap, attempt);
                 } catch (WorkflowExecutionException exception) {

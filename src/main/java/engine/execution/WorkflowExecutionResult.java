@@ -19,17 +19,28 @@ public class WorkflowExecutionResult {
     public static WorkflowExecutionResult from(String workflowId, WorkflowState finalWorkflowState) {
         Map<String, TaskExecutionResult> taskExecutionResults = finalWorkflowState.getResults();
 
+        boolean cancelled = false;
+        boolean failed = false;
+
         for (Map.Entry<String, TaskExecutionResult> entry : taskExecutionResults.entrySet()) {
             TaskStatus taskStatus = entry.getValue().getStatus();
 
             if (taskStatus == TaskStatus.CANCELLED) {
-                return new WorkflowExecutionResult(workflowId, WorkflowStatus.CANCELLED, taskExecutionResults);
-            } else if (taskStatus == TaskStatus.FAILED) {
-                    return new WorkflowExecutionResult(workflowId, WorkflowStatus.FAILED, taskExecutionResults);
+                cancelled = true;
+            }
+
+            if (taskStatus == TaskStatus.FAILED) {
+                failed = true;
             }
         }
 
-        return new WorkflowExecutionResult(workflowId, WorkflowStatus.SUCCEEDED, taskExecutionResults);
+        if (cancelled) {
+            return new WorkflowExecutionResult(workflowId, WorkflowStatus.CANCELLED, taskExecutionResults);
+        } else if (failed) {
+            return new WorkflowExecutionResult(workflowId, WorkflowStatus.FAILED, taskExecutionResults);
+        } else {
+            return new WorkflowExecutionResult(workflowId, WorkflowStatus.SUCCEEDED, taskExecutionResults);
+        }
     }
 
     public String getWorkflowId() {

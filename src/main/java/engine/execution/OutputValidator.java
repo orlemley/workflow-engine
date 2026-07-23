@@ -46,8 +46,14 @@ public class OutputValidator {
 
             List<?> listValue = (List<?>) value;
 
+            ValueSchema elementSchema = ((ListSchema) outputSchema).getElementSchema();
+
+            if (elementSchema == null) {
+                elementSchema = AnySchema.open(true);
+            }
+
             for (int index = 0; index < listValue.size(); index++) {
-                validate(outputPath + "[" + index + "]", listValue.get(index), ((ListSchema) outputSchema).getElementSchema());
+                validate(outputPath + "[" + index + "]", listValue.get(index), elementSchema);
             }
         } else if (outputSchema instanceof ObjectSchema) {
             if (!(value instanceof Map)) {

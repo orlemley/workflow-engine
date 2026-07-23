@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TaskAttemptResultTest {
-
     @Test
     void createsSuccessResult() {
         TaskAttemptResult<String> result = TaskAttemptResult.success("output");
