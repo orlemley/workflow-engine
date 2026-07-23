@@ -16,9 +16,9 @@ public class ReadFileTaskAttemptExecutor implements TaskAttemptExecutor<ReadFile
 
             String text = Files.readString(path);
 
-            return TaskAttemptResult.success(
-                    new ReadFileTaskOutput(path)
-            );
+            int length = text.length();
+
+            return TaskAttemptResult.success(new ReadFileTaskOutput(path, text, length));
         } catch (IOException exception) {
             return TaskAttemptResult.failure(exception);
         }

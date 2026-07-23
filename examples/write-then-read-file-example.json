@@ -1,0 +1,85 @@
+{
+  "id": "write-file-example",
+  "tasks": [
+    {
+      "id": "task-1",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
+      "config": {
+        "message": "Starting workflow"
+      }
+    },
+    {
+      "id": "task-2",
+      "type": {
+        "name": "file.write",
+        "version": 1
+      },
+      "retryPolicy": {
+        "strategy": "fixed-delay",
+        "maxAttempts": 2,
+        "initialDelayMs": 1000
+      },
+      "config": {
+        "path": "task-products/write-then-read-file-example.txt",
+        "text": "Write file example text",
+        "mode": "write"
+      }
+    },
+    {
+      "id": "task-3",
+      "type": {
+        "name": "file.read",
+        "version": 1
+      },
+      "retryPolicy": {
+        "strategy": "fixed-delay",
+        "maxAttempts": 2,
+        "initialDelayMs": 1000
+      },
+      "config": {
+        "path": "{{task-2.path}}"
+      }
+    },
+    {
+      "id": "task-4",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
+      "config": {
+        "message": "Text at {{task-2.path}}: {{task-3.text}}"
+      }
+    },
+    {
+      "id": "task-5",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
+      "config": {
+        "message": "Workflow finished"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "task-1",
+      "to": "task-2"
+    },
+    {
+      "from": "task-2",
+      "to": "task-3"
+    },
+    {
+      "from": "task-3",
+      "to": "task-4"
+    },
+    {
+      "from": "task-4",
+      "to": "task-5"
+    }
+  ]
+}

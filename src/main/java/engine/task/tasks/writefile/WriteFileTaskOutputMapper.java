@@ -1,14 +1,18 @@
 package engine.task.tasks.writefile;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Collections;
 import engine.execution.TaskOutputMapper;
 
 public class WriteFileTaskOutputMapper implements TaskOutputMapper<WriteFileTaskOutput> {
     public Map<String, Object> map(WriteFileTaskOutput output) {
-        return Map.of(
-                "path", output.getPath().toString(),
-                "text", output.getText(),
-                "length", output.getLength()
-        );
+        LinkedHashMap<String, Object> outputMap = new LinkedHashMap<>();
+
+        outputMap.put("path", output.getPath().toString());
+        outputMap.put("text", output.getText());
+        outputMap.put("length", output.getLength());
+
+        return Collections.unmodifiableMap(new LinkedHashMap<>(outputMap));
     }
 }

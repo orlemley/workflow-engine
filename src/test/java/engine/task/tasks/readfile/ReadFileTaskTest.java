@@ -30,6 +30,8 @@ class ReadFileTaskTest {
 
         assertTrue(result.isSuccess());
         assertEquals(path, result.getOutput().getPath());
+        assertEquals("example text", result.getOutput().getText());
+        assertEquals(12, result.getOutput().getLength());
     }
 
     @Test
@@ -45,7 +47,9 @@ class ReadFileTaskTest {
     @Test
     void outputMapperMapsPath() {
         Path path = tempDir.resolve("file.txt");
+        String text = "example text";
+        int length = text.length();
 
-        assertEquals(Map.of("path", path.toString()), new ReadFileTaskOutputMapper().map(new ReadFileTaskOutput(path)));
+        assertEquals(Map.of("path", path.toString(), "text", text, "length", length), new ReadFileTaskOutputMapper().map(new ReadFileTaskOutput(path, text, length)));
     }
 }

@@ -74,6 +74,12 @@ public class TaskInputResolver {
 
             Map<String, Object> outputMap = taskExecutionResult.getOutput();
 
+            String outputName = outputReference.getOutputName();
+
+            if (!(outputMap.containsKey(outputName))) {
+                throw new IllegalStateException("Task '" + referencedTaskId + "' does not contain a field named '" + outputName + "'");
+            }
+
             return outputMap.get(outputReference.getOutputName());
         } else if (value instanceof TemplateValue) {
             return resolveTemplate((TemplateValue) value, workflowState);

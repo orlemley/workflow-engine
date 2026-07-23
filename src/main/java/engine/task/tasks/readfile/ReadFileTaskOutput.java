@@ -5,8 +5,9 @@ import java.nio.file.Path;
 public class ReadFileTaskOutput {
     private final Path path;
     private final String text;
+    private final int length;
 
-    public ReadFileTaskOutput(Path path, String text) {
+    public ReadFileTaskOutput(Path path, String text, int length) {
         if (path == null) {
             throw new IllegalArgumentException("Path cannot be null");
         }
@@ -15,8 +16,13 @@ public class ReadFileTaskOutput {
             throw new IllegalArgumentException("Text cannot be null");
         }
 
+        if (length < 0) {
+            throw new IllegalArgumentException("Length cannot be less than 0");
+        }
+
         this.path = path;
         this.text = text;
+        this.length = length;
     }
 
     public Path getPath() {
@@ -25,5 +31,9 @@ public class ReadFileTaskOutput {
 
     public String getText() {
         return text;
+    }
+
+    public int getLength() {
+        return length;
     }
 }

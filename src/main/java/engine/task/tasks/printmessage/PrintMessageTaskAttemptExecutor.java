@@ -9,16 +9,10 @@ public class PrintMessageTaskAttemptExecutor implements TaskAttemptExecutor<Prin
 
     @Override
     public TaskAttemptResult<PrintMessageTaskOutput> execute(PrintMessageTaskInput input, TaskExecutionContext taskExecutionContext) {
-        try {
             String message = input.getMessage();
 
             System.out.println(message);
 
-            return TaskAttemptResult.success(
-                    new PrintMessageTaskOutput(message)
-            );
-        } catch (IOException exception) {
-            return TaskAttemptResult.failure(exception);
-        }
+            return TaskAttemptResult.success(new PrintMessageTaskOutput(message));
     }
 }

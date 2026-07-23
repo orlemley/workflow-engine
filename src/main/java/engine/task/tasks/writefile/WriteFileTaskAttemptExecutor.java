@@ -36,12 +36,7 @@ public class WriteFileTaskAttemptExecutor implements TaskAttemptExecutor<WriteFi
                     throw new IllegalArgumentException("Input 'mode' has invalid value: " + mode);
             }
 
-            return TaskAttemptResult.success(
-                    new WriteFileTaskOutput(
-                            path,
-                            text,
-                            text.getBytes(StandardCharsets.UTF_8).length
-                    )
+            return TaskAttemptResult.success(new WriteFileTaskOutput(path, text, text.getBytes(StandardCharsets.UTF_8).length)
             );
         } catch (IOException exception) {
             return TaskAttemptResult.failure(exception);
