@@ -5,9 +5,6 @@ public class ListSchema implements ValueSchema {
     private final boolean nullable;
 
     public ListSchema(ValueSchema elementSchema, boolean nullable) {
-        if (elementSchema == null) {
-            throw new IllegalArgumentException("Element schema cannot be null");
-        }
         this.elementSchema = elementSchema;
         this.nullable = nullable;
     }

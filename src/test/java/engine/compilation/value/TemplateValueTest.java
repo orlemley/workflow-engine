@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import engine.compilation.OutputReference;
 
 class TemplateValueTest {
-
     @Test
     void acceptsTemplateContainingOutputReference() {
         TemplateValue value = new TemplateValue(List.of(

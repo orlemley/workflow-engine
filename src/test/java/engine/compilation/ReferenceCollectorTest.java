@@ -14,7 +14,6 @@ import engine.compilation.value.StringTemplatePart;
 import engine.compilation.value.TemplateValue;
 
 class ReferenceCollectorTest {
-
     private final ReferenceCollector collector = new ReferenceCollector();
 
     @Test

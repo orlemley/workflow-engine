@@ -13,17 +13,13 @@ public class ObjectSchema implements ValueSchema {
             throw new IllegalArgumentException("Object schema map cannot be null");
         }
 
-        if (unknownValuesSchema == null && allowUnknownValues) {
-            throw new IllegalArgumentException("Unknown values schema cannot be null when unknown values are allowed");
-        }
-
         this.schemaMap = schemaMap;
         this.unknownValuesSchema = unknownValuesSchema;
         this.allowUnknownValues = allowUnknownValues;
         this.nullable = nullable;
     }
 
-    public static ObjectSchema strict(Map<String, ValueSchema> schemaMap, boolean nullable) {
+    public static ObjectSchema restricted(Map<String, ValueSchema> schemaMap, boolean nullable) {
         return new ObjectSchema(schemaMap, null, false, nullable);
     }
 

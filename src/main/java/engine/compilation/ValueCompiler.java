@@ -133,6 +133,10 @@ public class ValueCompiler {
 
         ValueSchema elementSchema = listSchema.getElementSchema();
 
+        if (elementSchema == null) {
+            elementSchema = AnySchema.open(true);
+        }
+
         List<CompiledValue> compiledElements = new ArrayList<>();
 
         for (int index = 0; index < rawList.size(); index++) {
