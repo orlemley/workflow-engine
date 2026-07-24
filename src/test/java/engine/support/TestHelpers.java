@@ -75,6 +75,15 @@ public final class TestHelpers {
         );
     }
 
+    public static TaskDefinition createBasicTaskWithInputField(String id, String input) {
+        return new TaskDefinition(
+                id,
+                new TaskType("basic", 1),
+                Map.of("exampleInput", input),
+                RetryPolicy.none()
+        );
+    }
+
     public static WorkflowState createTestWorkflowState() {
         TaskType type = new TaskType("test", 1);
         CompiledTask task1 = new CompiledTask("task-1", type, new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
