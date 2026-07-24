@@ -1,10 +1,7 @@
 package engine.support;
 
 import engine.compilation.*;
-import engine.compilation.value.IntegerSchema;
-import engine.compilation.value.ObjectSchema;
-import engine.compilation.value.ObjectValue;
-import engine.compilation.value.StringSchema;
+import engine.compilation.value.*;
 import engine.policy.RetryPolicy;
 import engine.state.WorkflowState;
 import engine.support.implementations.basic.*;
@@ -80,6 +77,37 @@ public final class TestHelpers {
                 id,
                 new TaskType("basic", 1),
                 Map.of("exampleInput", input),
+                RetryPolicy.none()
+        );
+    }
+
+    public static CompiledTask createBasicCompiledTaskWithInputField(String taskId, String input) {
+        return new CompiledTask(
+                taskId,
+                new TaskType("basic", 1),
+                new CompiledTaskInput(
+                        new ObjectValue(
+                                Map.of(
+                                        "exampleInput", new LiteralValue(input)
+                                )
+                        )
+                ),
+                RetryPolicy.none()
+        );
+    }
+
+    public static CompiledTask createFailThenSucceedCompiledTaskWithInputFields(String taskId, String exampleInput, int failuresBeforeSuccess) {
+        return new CompiledTask(
+                taskId,
+                new TaskType("fail.then.succeed", 1),
+                new CompiledTaskInput(
+                        new ObjectValue(
+                                Map.of(
+                                        "exampleInput", new LiteralValue(exampleInput),
+                                        "failuresBeforeSuccess", new LiteralValue(failuresBeforeSuccess)
+                                )
+                        )
+                ),
                 RetryPolicy.none()
         );
     }
