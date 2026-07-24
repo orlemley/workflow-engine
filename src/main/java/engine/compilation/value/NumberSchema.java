@@ -12,7 +12,7 @@ public class NumberSchema implements ValueSchema {
             throw new IllegalArgumentException("Allowed values set cannot be null in a restricted number schema");
         }
 
-        this.allowedValues = allowedValues;
+        this.allowedValues = allowedValues == null ? null : Set.copyOf(allowedValues);
         this.valuesRestricted = valuesRestricted;
         this.nullable = nullable;
     }

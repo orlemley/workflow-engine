@@ -1,9 +1,6 @@
 package engine.support;
 
-import engine.compilation.CompiledTask;
-import engine.compilation.CompiledTaskInput;
-import engine.compilation.CompiledWorkflow;
-import engine.compilation.ValueCompiler;
+import engine.compilation.*;
 import engine.compilation.value.IntegerSchema;
 import engine.compilation.value.ObjectSchema;
 import engine.compilation.value.ObjectValue;
@@ -12,8 +9,11 @@ import engine.policy.RetryPolicy;
 import engine.state.WorkflowState;
 import engine.support.implementations.basic.*;
 import engine.support.implementations.failthensucceed.*;
+import engine.task.TaskRegistry;
+import engine.task.TaskRegistryBuilder;
 import engine.task.TaskType;
 import engine.task.TaskTypeRegistration;
+import engine.workflow.TaskDefinition;
 
 import java.util.List;
 import java.util.Map;
@@ -25,7 +25,7 @@ public final class TestHelpers {
                 type,
                 ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true),
                 ObjectSchema.restricted(Map.of("exampleOutput", StringSchema.open(true)), true),
-                new ExampleTaskInputCompiler("task-1", ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
+                new ExampleTaskInputCompiler(ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
                 new ExampleTaskInputMapper(),
                 new ExampleTaskOutputMapper(),
                 new ExampleTaskAttemptExecutor()
@@ -37,7 +37,7 @@ public final class TestHelpers {
                 type,
                 ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true),
                 ObjectSchema.restricted(Map.of("exampleOutput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true),
-                new ExampleFailThenSucceedTaskInputCompiler("task-1", ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true), new ValueCompiler()),
+                new ExampleFailThenSucceedTaskInputCompiler(ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true), new ValueCompiler()),
                 new ExampleFailThenSucceedTaskInputMapper(),
                 new ExampleFailThenSucceedTaskOutputMapper(),
                 new ExampleFailThenSucceedTaskAttemptExecutor()
@@ -49,7 +49,7 @@ public final class TestHelpers {
                 type,
                 ObjectSchema.restricted(Map.of("exampleInput", IntegerSchema.open(true)), true),
                 ObjectSchema.restricted(Map.of("exampleOutput", IntegerSchema.open(true)), true),
-                new ExampleTaskInputCompiler("task-1", ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
+                new ExampleTaskInputCompiler(ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
                 new ExampleTaskInputMapper(),
                 new ExampleTaskOutputMapper(),
                 new ExampleTaskAttemptExecutor()
@@ -83,5 +83,26 @@ public final class TestHelpers {
                 Map.of("task-1", Set.of(), "task-2", Set.of()),
                 Map.of("task-1", Set.of(), "task-2", Set.of()), List.of("task-1", "task-2"));
         return new WorkflowState(workflow);
+    }
+
+    public static TaskCompilationContext createTestTaskCompilationContext(String currentTaskId, List<String> otherTaskIds) {
+        TaskType type = new TaskType("test", 1);
+
+        TaskTypeRegistration registration = TestHelpers.createBasicTestRegistration(type);
+
+        TaskRegistryBuilder builder = new TaskRegistryBuilder();
+        builder.register(registration);
+
+        TaskRegistry registry = builder.buildTaskRegistry();
+
+        Map<String, TaskDefinition> definitions = new java.util.LinkedHashMap<>();
+
+        definitions.put(currentTaskId, new TaskDefinition(currentTaskId, type, Map.of(), RetryPolicy.none()));
+
+        for (String taskId : otherTaskIds) {
+            definitions.put(taskId, new TaskDefinition(taskId, type, Map.of(), RetryPolicy.none()));
+        }
+
+        return new TaskCompilationContext(currentTaskId, definitions, registry);
     }
 }

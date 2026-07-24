@@ -7,8 +7,6 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.List;
 import java.util.Collections;
-
-
 import engine.graph.TopologicalSorter;
 import engine.policy.RetryPolicy;
 import engine.task.TaskRegistry;
@@ -67,7 +65,7 @@ public class WorkflowCompiler {
 
         Map<String, Map<String, Set<String>>> dependencySetMaps = buildDependencySetMaps(compiledTasks.keySet(), dependencies);
 
-        List<String> topologicalOrder = topologicalSorter.sort(workflowDefinition);
+        List<String> topologicalOrder = topologicalSorter.sort(compiledTasks.keySet(), dependencies);
 
         return new CompiledWorkflow(
                 workflowDefinition.getId(),

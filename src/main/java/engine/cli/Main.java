@@ -55,7 +55,7 @@ public class Main {
 
         TaskInputResolver taskInputResolver = new TaskInputResolver();
 
-        TaskExecutor taskExecutor = new TaskExecutor(new OutputValidator());
+        TaskExecutor taskExecutor = new TaskExecutor(new ValueValidator());
 
         WorkflowExecutor workflowExecutor = new WorkflowExecutor(taskRegistry, taskInputResolver, taskExecutor);
         WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(compiledWorkflow);

@@ -19,6 +19,46 @@ public class TaskExecutionResult {
             throw new IllegalArgumentException("Status cannot be null");
         }
 
+        if (attemptCount < 0) {
+            throw new IllegalArgumentException("Attempt count cannot be less than 0");
+        }
+
+        if (status == TaskStatus.SUCCEEDED && error != null) {
+            throw new IllegalArgumentException("Succeeded task execution result cannot have non-null error");
+        }
+
+        if (status == TaskStatus.SUCCEEDED && attemptCount < 1) {
+            throw new IllegalArgumentException("Succeeded task execution result cannot have attempt count less than 1");
+        }
+
+        if (status == TaskStatus.FAILED && output != null) {
+            throw new IllegalArgumentException("Failed task execution result cannot have non-null output");
+        }
+
+        if (status == TaskStatus.FAILED && error == null) {
+            throw new IllegalArgumentException("Failed task execution result cannot have null error");
+        }
+
+        if (status == TaskStatus.FAILED && message == null) {
+            throw new IllegalArgumentException("Failed task execution result cannot have an error with null message");
+        }
+
+        if (status == TaskStatus.SKIPPED && output != null) {
+            throw new IllegalArgumentException("Skipped task execution result cannot have non-null output");
+        }
+
+        if (status == TaskStatus.SKIPPED && error != null) {
+            throw new IllegalArgumentException("Skipped task execution result cannot have non-null error");
+        }
+
+        if (status == TaskStatus.SKIPPED && attemptCount != 0) {
+            throw new IllegalArgumentException("Skipped task execution result cannot have nonzero attempt count");
+        }
+
+        if (status == TaskStatus.CANCELLED && output != null) {
+            throw new IllegalArgumentException("Cancelled task execution result cannot have non-null output");
+        }
+
         this.taskId = taskId;
         this.status = status;
         this.output = output;

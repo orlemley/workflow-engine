@@ -28,7 +28,7 @@ public class WorkflowExecutor {
         }
 
         if (taskExecutor == null) {
-            throw new IllegalArgumentException("Input resolver cannot be null");
+            throw new IllegalArgumentException("Task executor cannot be null");
         }
 
         this.taskRegistry = taskRegistry;
@@ -103,6 +103,10 @@ public class WorkflowExecutor {
 
     private <I, O> TaskExecutionResult executeTypedTask(CompiledTask compiledTask, TaskTypeRegistration<I, O> registration, WorkflowState workflowState) {
         Map<String, Object> resolvedInput = inputResolver.resolve(compiledTask.getCompiledTaskInput(), workflowState);
+
+        ValueValidator valueValidator = new ValueValidator();
+
+        valueValidator.validate(compiledTask.getTaskId() + ".input", resolvedInput, registration.getInputSchema());
 
         I mappedInput = registration.getInputMapper().map(resolvedInput);
 

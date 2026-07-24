@@ -6,6 +6,10 @@ public class OutputReferenceValue implements CompiledValue {
     private final OutputReference outputReference;
 
     public OutputReferenceValue(OutputReference outputReference) {
+        if (outputReference == null) {
+            throw new IllegalArgumentException("Output reference cannot be null");
+        }
+
         this.outputReference = outputReference;
     }
 

@@ -1,5 +1,7 @@
 package engine.workflow;
 
+import java.util.Objects;
+
 public class Dependency {
     private final String prerequisiteTaskId;
     private final String dependentTaskId;
@@ -23,5 +25,25 @@ public class Dependency {
 
     public String getDependentTaskId() {
         return dependentTaskId;
+    }
+
+    @Override
+    public boolean equals(Object object) {
+        if (this == object) {
+            return true;
+        }
+
+        if (!(object instanceof Dependency)) {
+            return false;
+        }
+
+        Dependency dependency = (Dependency) object;
+
+        return (prerequisiteTaskId.equals(dependency.prerequisiteTaskId) && dependentTaskId.equals(dependency.dependentTaskId));
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(prerequisiteTaskId, dependentTaskId);
     }
 }

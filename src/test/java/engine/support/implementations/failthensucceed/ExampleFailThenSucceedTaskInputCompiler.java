@@ -9,15 +9,10 @@ import engine.compilation.ValueCompiler;
 import engine.workflow.TaskDefinition;
 
 public class ExampleFailThenSucceedTaskInputCompiler implements TaskInputCompiler {
-    private final String taskId;
     private final ObjectSchema schema;
     private final ValueCompiler valueCompiler;
 
-    public ExampleFailThenSucceedTaskInputCompiler(String taskId, ObjectSchema schema, ValueCompiler valueCompiler) {
-        if (taskId == null || taskId.isBlank()) {
-            throw new IllegalArgumentException("Task id cannot be null or blank");
-        }
-
+    public ExampleFailThenSucceedTaskInputCompiler(ObjectSchema schema, ValueCompiler valueCompiler) {
         if (schema == null) {
             throw new IllegalArgumentException("Schema cannot be null");
         }
@@ -26,13 +21,22 @@ public class ExampleFailThenSucceedTaskInputCompiler implements TaskInputCompile
             throw new IllegalArgumentException("Value compiler cannot be null");
         }
 
-        this.taskId = taskId;
         this.schema = schema;
         this.valueCompiler = valueCompiler;
     }
 
     @Override
     public CompiledTaskInput compileInput(TaskDefinition definition, TaskCompilationContext context) {
+        if (definition == null) {
+            throw new IllegalArgumentException("Task definition cannot be null");
+        }
+
+        String taskId = definition.getId();
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
         ObjectValue input = (ObjectValue) valueCompiler.compile(taskId + ".input", definition.getConfig(), schema, context);
 
         return new CompiledTaskInput(input);

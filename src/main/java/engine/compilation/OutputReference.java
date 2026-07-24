@@ -39,8 +39,7 @@ public class OutputReference {
 
         OutputReference outputReference = (OutputReference) object;
 
-        return taskId.equals(outputReference.taskId)
-                && outputName.equals(outputReference.outputName);
+        return taskId.equals(outputReference.taskId) && outputName.equals(outputReference.outputName);
     }
 
     @Override

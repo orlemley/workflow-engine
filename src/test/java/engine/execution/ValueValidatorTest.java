@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.List;
 import java.util.Map;
 
-class OutputValidatorTest {
-    private final OutputValidator validator = new OutputValidator();
+class ValueValidatorTest {
+    private final ValueValidator validator = new ValueValidator();
 
     @Test
     void doesNotThrowIfStringForStringSchema() {

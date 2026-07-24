@@ -1,5 +1,6 @@
 package engine.compilation.value;
 
+import java.util.Map;
 import java.util.Set;
 
 public class IntegerSchema implements ValueSchema {
@@ -12,7 +13,7 @@ public class IntegerSchema implements ValueSchema {
             throw new IllegalArgumentException("Allowed values set cannot be null in a restricted integer schema");
         }
 
-        this.allowedValues = allowedValues;
+        this.allowedValues = allowedValues == null ? null : Set.copyOf(allowedValues);
         this.valuesRestricted = valuesRestricted;
         this.nullable = nullable;
     }

@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
+
 import engine.compilation.value.*;
+import engine.task.TaskType;
 
 public class ValueCompiler {
     private static final Pattern OUTPUT_REFERENCE_PATTERN = Pattern.compile("^\\{\\{\\s*([A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+)\\s*}}$");
@@ -31,11 +33,7 @@ public class ValueCompiler {
         if (rawValue == null) {
             return compileNull(inputPath, valueSchema, currentTaskId);
         } else if (rawValue instanceof String) {
-            if (!(valueSchema instanceof StringSchema)) {
-                throw new WorkflowCompilationException(inputPath + " has a string value but not a string schema");
-            }
-
-            return compileString(inputPath, (String) rawValue, (StringSchema) valueSchema, context);
+            return compileString(inputPath, (String) rawValue, valueSchema, context);
         } else if (rawValue instanceof Map) {
             if (!(valueSchema instanceof ObjectSchema)) {
                 throw new WorkflowCompilationException(inputPath + " has a map value but not an object schema");
@@ -61,28 +59,33 @@ public class ValueCompiler {
         return new LiteralValue(null);
     }
 
-    private CompiledValue compileString(String inputPath, String rawString, StringSchema stringSchema, TaskCompilationContext context) {
+    private CompiledValue compileString(String inputPath, String rawString, ValueSchema valueSchema, TaskCompilationContext context) {
         Matcher outputReferenceMatcher = OUTPUT_REFERENCE_PATTERN.matcher(rawString);
-
-        if (outputReferenceMatcher.matches()) {
-            OutputReference outputReference = compileReference(inputPath, outputReferenceMatcher.group(1), outputReferenceMatcher.group(2), context);
-
-            return new OutputReferenceValue(outputReference);
-        }
-
         Matcher templateMatcher = TEMPLATE_REFERENCE_PATTERN.matcher(rawString);
 
-        if (templateMatcher.find()) {
-            return compileTemplate(inputPath, rawString, context);
-        }
+        if (outputReferenceMatcher.matches()) {
+            OutputReference outputReference = compileReference(inputPath, outputReferenceMatcher.group(1), outputReferenceMatcher.group(2), valueSchema, context);
 
-        if ((stringSchema.isRestricted())) {
-            if (!(stringSchema.getAllowedValues().contains(rawString))) {
-                throw new WorkflowCompilationException("'" + context.getCurrentTaskId() + "' " + inputPath + "contains a string value not in the set of allowed values");
+            return new OutputReferenceValue(outputReference);
+        } else if (templateMatcher.find()) {
+            if (!(valueSchema instanceof StringSchema)) {
+                throw new WorkflowCompilationException("'" + inputPath + "' contains a template value but not a string schema");
             }
-        }
 
-        return new LiteralValue(rawString);
+            return compileTemplate(inputPath, rawString, valueSchema, context);
+        } else if (valueSchema instanceof StringSchema) {
+            StringSchema stringSchema = (StringSchema) valueSchema;
+
+            if ((stringSchema.isRestricted())) {
+                if (!(stringSchema.getAllowedValues().contains(rawString))) {
+                    throw new WorkflowCompilationException("'" + context.getCurrentTaskId() + "' " + inputPath + " contains a string value not in the set of allowed values");
+                }
+            }
+
+            return new LiteralValue(rawString);
+        } else {
+            throw new WorkflowCompilationException("'" + inputPath + "' contains a string value but not a string schema");
+        }
     }
 
     private ObjectValue compileObject(String inputPath, Map<?, ?> rawMap, ValueSchema valueSchema, TaskCompilationContext context) {
@@ -154,24 +157,27 @@ public class ValueCompiler {
         if (rawValue instanceof Integer && valueSchema instanceof IntegerSchema) {
             Integer rawInteger = (Integer) rawValue;
             IntegerSchema integerSchema = (IntegerSchema) valueSchema;
+
             if ((integerSchema.isRestricted())) {
                 if (!(integerSchema.getAllowedValues().contains(rawInteger))) {
-                    throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + "contains an integer value not in the set of allowed values");
+                    throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + " contains an integer value not in the set of allowed values");
                 }
             }
         } else if (rawValue instanceof Number && valueSchema instanceof NumberSchema) {
             Number rawNumber = (Number) rawValue;
             NumberSchema numberSchema = (NumberSchema) valueSchema;
+
             if ((numberSchema.isRestricted())) {
                 if (!(numberSchema.getAllowedValues().contains(rawNumber))) {
-                    throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + "contains a number value not in the set of allowed values");
+                    throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + " contains a number value not in the set of allowed values");
                 }
             }
         } else if (valueSchema instanceof AnySchema) {
             AnySchema anySchema = (AnySchema) valueSchema;
+
             if ((anySchema.isRestricted())) {
                 if (!(anySchema.getAllowedValues().contains(rawValue))) {
-                    throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + "contains an any value not in the set of allowed values");
+                    throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + " contains an any value not in the set of allowed values");
                 }
             }
         } else {
@@ -181,7 +187,7 @@ public class ValueCompiler {
         return new LiteralValue(rawValue);
     }
 
-    private TemplateValue compileTemplate(String inputPath, String rawValue, TaskCompilationContext context) {
+    private TemplateValue compileTemplate(String inputPath, String rawValue, ValueSchema valueSchema, TaskCompilationContext context) {
         Matcher matcher =
                 TEMPLATE_REFERENCE_PATTERN.matcher(rawValue);
 
@@ -196,7 +202,7 @@ public class ValueCompiler {
                 parts.add(new StringTemplatePart(literalText));
             }
 
-            OutputReference outputReference = compileReference(inputPath, matcher.group(1), matcher.group(2), context);
+            OutputReference outputReference = compileReference(inputPath, matcher.group(1), matcher.group(2), valueSchema, context);
 
             parts.add(new OutputReferenceTemplatePart(outputReference)
             );
@@ -212,21 +218,40 @@ public class ValueCompiler {
         return new TemplateValue(parts);
     }
 
-    private OutputReference compileReference(String inputPath, String referencedTaskId, String outputName, TaskCompilationContext context) {
+    private OutputReference compileReference(String inputPath, String referencedTaskId, String outputName, ValueSchema valueSchema, TaskCompilationContext context) {
         String currentTaskId = context.getCurrentTaskId();
+
+        if (!(context.containsTask(referencedTaskId))) {
+            throw new WorkflowCompilationException("Task referenced by " + "'" + currentTaskId + "' " + inputPath + " does not exist: " + referencedTaskId);
+        }
 
         if (context.getCurrentTaskId().equals(referencedTaskId)) {
             throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + " cannot reference an output from its own task");
         }
 
-        if (!(context.containsTask(referencedTaskId))) {
-            throw new WorkflowCompilationException("Task referenced by " + "'" + currentTaskId + "' " + inputPath + "does not exist: " + referencedTaskId);
+        TaskType referencedTaskType = context.getTaskDefinition(referencedTaskId).getType();
+        ValueSchema referencedTaskOutputSchema = context.getTaskRegistry().getRegistration(referencedTaskType).getOutputSchema().getSchemaMap().get(outputName);
+
+        if (referencedTaskOutputSchema == null) {
+            throw new WorkflowCompilationException("Task '" + referencedTaskId + "' does not have an output named '" + outputName + "'");
+        }
+
+        if (!(isSchemaCompatible(valueSchema, referencedTaskOutputSchema))) {
+            throw new WorkflowCompilationException("Schema of field '" + inputPath + "' is not compatible with schema of referenced field '" + referencedTaskId + "." + outputName + "'");
         }
 
         return new OutputReference(referencedTaskId, outputName);
     }
 
     private boolean isSchemaCompatible(ValueSchema inputSchema, ValueSchema outputSchema) {
+        if (inputSchema == null) {
+            throw new IllegalArgumentException("Input schema cannot be null");
+        }
+
+        if (outputSchema == null) {
+            throw new IllegalArgumentException("Output schema cannot be null");
+        }
+
         if (inputSchema instanceof StringSchema && outputSchema instanceof StringSchema) {
             return true;
         } else if (inputSchema instanceof IntegerSchema && outputSchema instanceof IntegerSchema) {
@@ -238,23 +263,36 @@ public class ValueCompiler {
         } else if (inputSchema instanceof NumberSchema && (outputSchema instanceof NumberSchema || outputSchema instanceof IntegerSchema)) {
             return true;
         } else if (inputSchema instanceof ListSchema && outputSchema instanceof ListSchema) {
-            return isSchemaCompatible(((ListSchema) inputSchema).getElementSchema(), ((ListSchema) outputSchema).getElementSchema());
+            ValueSchema inputElementSchema = ((ListSchema) inputSchema).getElementSchema();
+            ValueSchema outputElementSchema = ((ListSchema) outputSchema).getElementSchema();
+
+            if (inputElementSchema == null) {
+                inputElementSchema = AnySchema.open(true);
+            }
+
+            if (outputElementSchema == null) {
+                outputElementSchema = AnySchema.open(true);
+            }
+
+            return isSchemaCompatible(inputElementSchema, outputElementSchema);
         } else if (inputSchema instanceof ObjectSchema && outputSchema instanceof ObjectSchema) {
             for (Map.Entry<String, ValueSchema> entry : ((ObjectSchema) inputSchema).getSchemaMap().entrySet()) {
                 String fieldName = entry.getKey();
 
-                ValueSchema targetValue = entry.getValue();
-                ValueSchema sourceValue = ((ObjectSchema) outputSchema).getSchemaMap().get(fieldName);
+                ValueSchema targetSchema = entry.getValue();
+                ValueSchema sourceSchema = ((ObjectSchema) outputSchema).getSchemaMap().get(fieldName);
 
-                if (sourceValue == null) {
-                    if (!(targetValue.isNullable())) {
+                if (sourceSchema == null) {
+                    if (!(targetSchema.isNullable())) {
                         return false;
                     }
 
                     continue;
                 }
 
-                return isSchemaCompatible(sourceValue, targetValue);
+                if (!(isSchemaCompatible(targetSchema, sourceSchema))) {
+                    return false;
+                }
             }
 
             return true;

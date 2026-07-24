@@ -18,7 +18,7 @@ import engine.support.implementations.basic.ExampleTaskInput;
 import engine.support.implementations.basic.ExampleTaskOutput;
 
 class TaskExecutorTest {
-    private final TaskExecutor executor = new TaskExecutor(new OutputValidator());
+    private final TaskExecutor executor = new TaskExecutor(new ValueValidator());
 
     @Test
     void returnsSuccessOnFirstAttempt() {

@@ -13,7 +13,7 @@ public class ObjectSchema implements ValueSchema {
             throw new IllegalArgumentException("Object schema map cannot be null");
         }
 
-        this.schemaMap = schemaMap;
+        this.schemaMap = Map.copyOf(schemaMap);
         this.unknownValuesSchema = unknownValuesSchema;
         this.allowUnknownValues = allowUnknownValues;
         this.nullable = nullable;

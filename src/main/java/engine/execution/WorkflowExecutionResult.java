@@ -13,7 +13,7 @@ public class WorkflowExecutionResult {
     public WorkflowExecutionResult(String workflowId, WorkflowStatus workflowStatus, Map<String, TaskExecutionResult> taskExecutionResults) {
         this.workflowId = workflowId;
         this.workflowStatus = workflowStatus;
-        this.taskExecutionResults = taskExecutionResults;
+        this.taskExecutionResults = Collections.unmodifiableMap(new LinkedHashMap<>(taskExecutionResults));
     }
 
     public static WorkflowExecutionResult from(String workflowId, WorkflowState finalWorkflowState) {
@@ -52,7 +52,7 @@ public class WorkflowExecutionResult {
     }
 
     public Map<String, TaskExecutionResult> getTaskExecutionResults() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(taskExecutionResults));
+        return taskExecutionResults;
     }
 
     public boolean isSuccess() {

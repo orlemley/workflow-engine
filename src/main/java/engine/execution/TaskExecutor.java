@@ -6,14 +6,15 @@ import engine.policy.RetryPolicy;
 import engine.task.TaskTypeRegistration;
 
 public class TaskExecutor {
-    private final OutputValidator outputValidator;
+    private final ValueValidator valueValidator;
+    private static final long MAX_DELAY_MS = Long.MAX_VALUE;
 
-    public TaskExecutor(OutputValidator outputValidator) {
-        if (outputValidator == null) {
+    public TaskExecutor(ValueValidator valueValidator) {
+        if (valueValidator == null) {
             throw new IllegalArgumentException("Output validator cannot be null");
         }
 
-        this.outputValidator = outputValidator;
+        this.valueValidator = valueValidator;
     }
 
     public <I, O> TaskExecutionResult execute(String taskId, I mappedInput, RetryPolicy retryPolicy, TaskTypeRegistration<I, O> taskTypeRegistration) {
@@ -42,7 +43,7 @@ public class TaskExecutor {
         TaskOutputMapper<O> taskOutputMapper = taskTypeRegistration.getOutputMapper();
 
         if (taskOutputMapper == null) {
-            throw new IllegalArgumentException("Task input mapper cannot be null");
+            throw new IllegalArgumentException("Task output mapper cannot be null");
         }
 
         ObjectSchema outputSchema = taskTypeRegistration.getOutputSchema();
@@ -68,7 +69,7 @@ public class TaskExecutor {
                 try {
                     Map<String, Object> outputMap = taskOutputMapper.map(taskAttemptResult.getOutput());
 
-                    outputValidator.validate(taskId + ".output", outputMap, outputSchema);
+                    valueValidator.validate(taskId + ".output", outputMap, outputSchema);
 
                     return TaskExecutionResult.success(taskId, outputMap, attempt);
                 } catch (WorkflowExecutionException exception) {
@@ -113,7 +114,10 @@ public class TaskExecutor {
             case FIXED_DELAY:
                 return retryPolicy.getInitialDelayMs();
             case EXPONENTIAL_BACKOFF:
-                return (long) (retryPolicy.getInitialDelayMs() * Math.pow(2, attempt - 1));
+                return (long) Math.min(
+                        retryPolicy.getInitialDelayMs() * Math.pow(2, attempt - 1),
+                        MAX_DELAY_MS
+                );
             default:
                 throw new IllegalArgumentException("Retry policy must contain a valid retry strategy");
         }

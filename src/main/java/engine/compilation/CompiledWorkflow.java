@@ -31,10 +31,10 @@ public class CompiledWorkflow {
         }
 
         this.id = id;
-        this.compiledTasks = compiledTasks;
-        this.predecessors = predecessors;
-        this.successors =successors;
-        this.topologicalOrder = topologicalOrder;
+        this.compiledTasks = Collections.unmodifiableMap(new LinkedHashMap<>(compiledTasks));
+        this.predecessors = Collections.unmodifiableMap(new LinkedHashMap<>(predecessors));
+        this.successors = Collections.unmodifiableMap(new LinkedHashMap<>(successors));
+        this.topologicalOrder = List.copyOf(topologicalOrder);
     }
 
     public String getId() {
@@ -42,18 +42,18 @@ public class CompiledWorkflow {
     }
 
     public Map<String, CompiledTask> getCompiledTasks() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(compiledTasks));
+        return compiledTasks;
     }
 
     public Map<String, Set<String>> getPredecessors() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(predecessors));
+        return predecessors;
     }
 
     public Map<String, Set<String>> getSuccessors() {
-        return Collections.unmodifiableMap(new LinkedHashMap<>(successors));
+        return successors;
     }
 
     public List<String> getTopologicalOrder() {
-        return List.copyOf(topologicalOrder);
+        return topologicalOrder;
     }
 }
