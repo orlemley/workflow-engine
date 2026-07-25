@@ -5,9 +5,11 @@ A small Java workflowDefinition engine that loads workflowDefinition definitions
 The project supports:
 
 - Task definitions loaded from JSON
-- Dependency validation
+- Validation of workflow inputs, outputs, and dependencies
+- Separate JSON, Definition, Compilation, and Execution stages
 - Topological sorting
 - Built-in task types
+- Graph-aware workflow execution
 - Retry policies
 - Tasks utilizing previous tasks' outputs
 - Workflow execution results
@@ -27,39 +29,87 @@ src/
                 workflowDefinition/
                     TaskDefinition.java
                     Dependency.java
-                    Workflow.java
+                    WorkflowDefinition.java
                 task/
                     tasks/
-                        DefaultTasks.java
-                        Built-in Tasks and Factories
-                    TaskContext.java
-                    TaskFactory.java
+                        DefaultTaskRegistryCreator.java
+                        Built in task-specific classes
                     TaskRegistry.java
-                    TaskResult.java
-                    WorkflowTask.java
+                    TaskRegistryBuilder.java
+                    TaskType.java
+                    TaskTypeRegistration.java
                 policy/
                     RetryPolicy.java
                     RetryStrategy.java
                 io/
                     WorkflowJsonLoader.java
-                    RetryPolicy.java
+                    TaskTypeJson.java
+                    RetryPolicyJson.java
                     TaskJson.java
                     DependencyJson.java
                     WorkflowJson.java
+                state/
+                    TaskState.java
+                    WorkflowState.java
+                resolution/
+                    TaskInputResolver.java
                 validation/
                     WorkflowValidator.java
                 graph/
                     TopologicalSorter.java
                 compilation/
                     WorkflowCompiler.java
-                    ExecutionPlan.java
+                    CompiledWorkflow.java
+                    WorkflowCompilationException.java
+                    TaskInputCompiler.java
+                    TaskCompilationContext.java
+                    CompiledTask.java
+                    CompiledTaskInput.java
+                    ValueCompiler.java
+                    ReferenceCollector.java
+                    OutputReference.java
+                    value/
+                        ValueSchema
+                        AnySchema
+                        BooleanSchema
+                        IntegerSchema
+                        NumberSchema
+                        StringSchema
+                        ListSchema
+                        ObjectSchema
+                        CompiledValue
+                        LiteralValue
+                        ListValue
+                        ObjectValue
+                        OutputReferenceValue
+                        TemplateValue
+                        TemplatePart
+                        StringTemplatePart
+                        OutputReferenceTemplatePart
                 execution/
                     WorkflowExecutor.java
-                    WorkflowExecutorResult.java
+                    WorkflowExecutionResult.java
                     WorkflowStatus.java
+                    WorkflowExecutionException.java
                     TaskExecutor.java
+                    TaskExecutionContext.java
                     TaskExecutionResult.java
+                    TaskAttemptExecutor.java
+                    TaskAttemptResult.java
+                    TaskInputMapper.java
+                    TaskOutputMapper.java
                     TaskStatus.java
+                    ValueValidator.java
+                    WorkflowStatus.java
+    test/
+        engine/
+            compilation/
+            execution/
+            graph/
+            resolution/
+            state/
+            task/
+            workflow/
 ```
 
 ---
@@ -112,32 +162,41 @@ java -jar target/workflowDefinition-engine.jar --validate <your-workflowDefiniti
 
 ```text
 {
-  "id": "retry-example",
+  "id": "write-file-example",
   "tasks": [
     {
       "id": "task-1",
-      "type": "print.message",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
       "config": {
         "message": "Starting workflowDefinition"
       }
     },
     {
       "id": "task-2",
-      "type": "fail-then-succeed",
+      "type": {
+        "name": "file.write",
+        "version": 1
+      },
       "retryPolicy": {
         "strategy": "fixed-delay",
         "maxAttempts": 3,
         "initialDelayMs": 0
       },
       "config": {
-        "failuresBeforeSuccess": 2,
-        "successMessage": "Success",
-        "failureMessage": "Failure"
+        "path": "folder/file.txt",
+        "text": "Write file example text",
+        "mode": "write"
       }
     },
     {
       "id": "task-3",
-      "type": "print.message",
+      "type": {
+        "name": ""print.message",
+        "version": 1
+      },
       "config": {
         "message": "Workflow finished"
       }
@@ -169,44 +228,6 @@ Required config:
 ```text
 {
     "message": "Example message"
-}
-```
-
-`fail`
-
-Always fails and puts a failure message into its TaskResult.
-
-Required config:
-
-```text
-{
-    "failureMessage": "Example message"
-}
-```
-
-`succeed`
-
-Always succeeds and prints a message.
-
-Required config:
-
-```text
-{
-    "successMessage": "Example message"
-}
-```
-
-`fail-then-succeed`
-
-Fails for a configured number of attempts and then succeeds.
-
-Required config:
-
-```text
-{
-    "failuresBeforeSuccess": 3,
-    "successMessage": "Example message",
-    "failureMessage": "Example message"
 }
 ```
 
@@ -263,16 +284,16 @@ Example:
 
 ## Using Outputs at Runtime
 
-Task config fields can include the outputs of previous tasks in the same workflowDefinition.
+Task config fields can include the outputs of previous tasks in the same workflow.
 
-To put a previous task's output into a config field, use {{<task-id>.output}} inside a string.
+To put a previous task's output into a config field, use {{<task-id>.<output-name>}} inside a string.
 
 Example:
 
 ```text
 config: {
-    "path": "{{task-2.output}}",
-    "text": "Task 1's output was {{task-1.output}}"
+    "path": "{{task-2.path}}",
+    "text": "Task 1's output was {{task-1.text}}"
 }
 ```
 
