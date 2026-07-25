@@ -3,14 +3,20 @@
   "tasks": [
     {
       "id": "task-1",
-      "type": "print.message",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
       "config": {
         "message": "Starting workflow"
       }
     },
     {
       "id": "task-2",
-      "type": "file.write",
+      "type": {
+        "name": "file.write",
+        "version": 1
+      },
       "retryPolicy": {
         "strategy": "fixed-delay",
         "maxAttempts": 2,
@@ -24,21 +30,27 @@
     },
     {
       "id": "task-3",
-      "type": "file.write",
+      "type": {
+        "name": "file.write",
+        "version": 1
+      },
       "retryPolicy": {
         "strategy": "fixed-delay",
         "maxAttempts": 2,
         "initialDelayMs": 1000
       },
       "config": {
-        "path": "{{task-2.output}}",
-        "text": "The previous task wrote {{task-2.output}}",
+        "path": "{{task-2.path}}",
+        "text": "The previous task wrote {{task-2.text}}",
         "mode": "append"
       }
     },
     {
       "id": "task-4",
-      "type": "print.message",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
       "config": {
         "message": "Workflow finished"
       }

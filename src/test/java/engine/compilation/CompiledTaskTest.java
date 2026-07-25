@@ -1,0 +1,50 @@
+package engine.compilation;
+
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import engine.compilation.value.ObjectValue;
+import engine.compilation.value.LiteralValue;
+import engine.policy.RetryPolicy;
+import engine.task.TaskType;
+
+class CompiledTaskTest {
+    @Test
+    void storesCompiledTaskProperties() {
+        TaskType type = new TaskType("test", 1);
+        CompiledTaskInput input = new CompiledTaskInput(new ObjectValue(Map.of("text", new LiteralValue("example text"))));
+        RetryPolicy retryPolicy = RetryPolicy.none();
+
+        CompiledTask task = new CompiledTask("task-1", type, input, retryPolicy);
+
+        assertEquals("task-1", task.getTaskId());
+        assertSame(type, task.getType());
+        assertSame(input, task.getCompiledTaskInput());
+        assertSame(retryPolicy, task.getRetryPolicy());
+    }
+
+    @Test
+    void throwsIfBlankTaskId() {
+        assertThrows(IllegalArgumentException.class, () -> new CompiledTask("   ", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none()));
+    }
+
+    @Test
+    void throwsIfNullTaskId() {
+        assertThrows(IllegalArgumentException.class, () -> new CompiledTask(null, new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none()));
+    }
+
+    @Test
+    void throwsIfNullType() {
+        assertThrows(IllegalArgumentException.class, () -> new CompiledTask("task-1", null, new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none()));
+    }
+
+    @Test
+    void throwsIfNullInput() {
+        assertThrows(IllegalArgumentException.class, () -> new CompiledTask("task-1", new TaskType("test", 1), null, RetryPolicy.none()));
+    }
+
+    @Test
+    void throwsIfNullRetryPolicy() {
+        assertThrows(IllegalArgumentException.class, () -> new CompiledTask("task-1", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), null));
+    }
+}

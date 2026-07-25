@@ -1,117 +1,115 @@
 package engine.execution;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.Collections;
 import engine.task.TaskRegistry;
-import engine.workflow.Workflow;
-import engine.compilation.ExecutionPlan;
-import engine.task.TaskContext;
-import engine.workflow.TaskDefinition;
-import engine.task.WorkflowTask;
-import engine.interpolation.TaskOutputConverter;
+import engine.task.TaskType;
+import engine.task.TaskTypeRegistration;
+import engine.resolution.TaskInputResolver;
+import engine.compilation.CompiledTask;
+import engine.compilation.CompiledWorkflow;
+import engine.state.TaskState;
+import engine.state.WorkflowState;
 
 public class WorkflowExecutor {
     private final TaskRegistry taskRegistry;
+    private final TaskInputResolver inputResolver;
     private final TaskExecutor taskExecutor;
-    private final TaskOutputConverter taskOutputConverter;
 
-    public WorkflowExecutor(TaskRegistry taskRegistry, TaskExecutor taskExecutor, TaskOutputConverter taskOutputConverter) {
+    public WorkflowExecutor(TaskRegistry taskRegistry, TaskInputResolver inputResolver, TaskExecutor taskExecutor) {
         if (taskRegistry == null) {
             throw new IllegalArgumentException("Task registry cannot be null");
+        }
+
+        if (inputResolver == null) {
+            throw new IllegalArgumentException("Input resolver cannot be null");
         }
 
         if (taskExecutor == null) {
             throw new IllegalArgumentException("Task executor cannot be null");
         }
 
-        if (taskOutputConverter == null) {
-            throw new IllegalArgumentException("Task output converter cannot be null");
-        }
-
         this.taskRegistry = taskRegistry;
+        this.inputResolver = inputResolver;
         this.taskExecutor = taskExecutor;
-        this.taskOutputConverter = taskOutputConverter;
     }
 
-    public WorkflowExecutionResult execute(ExecutionPlan executionPlan) {
-        if (executionPlan ==  null) {
-            throw new IllegalArgumentException("Execution planner cannot be null");
+    public WorkflowExecutionResult execute(CompiledWorkflow compiledWorkflow) {
+        if (compiledWorkflow == null) {
+            throw new IllegalArgumentException("Compiled workflow cannot be null");
         }
 
-        if (executionPlan.getWorkflow() == null) {
-            throw new IllegalArgumentException("Workflow cannot be null");
+        WorkflowState workflowState = new WorkflowState(compiledWorkflow);
+
+        for (String taskId : compiledWorkflow.getTopologicalOrder()) {
+            executeTask(compiledWorkflow, taskId, workflowState);
         }
 
-        Workflow workflow = executionPlan.getWorkflow();
-        TaskContext context = new TaskContext();
-        List<TaskExecutionResult> taskExecutionResults = new ArrayList<>();
-        List<String> executionOrder = executionPlan.getExecutionOrder();
-
-        for (String taskId : executionOrder) {
-            TaskDefinition definition = workflow.getTaskDefinitions().get(taskId);
-
-            if (definition == null) {
-                taskExecutionResults.add(TaskExecutionResult.failed(taskId, 1, "No task definition found."));
-                addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because definition for task '" + taskId + "' was null");
-                return new WorkflowExecutionResult(
-                        workflow.getId(),
-                        WorkflowStatus.FAILED,
-                        taskExecutionResults
-                );
-            }
-
-            Map<String, Object> resolvedConfig = taskOutputConverter.convertConfig(definition.getConfig(), context);
-
-            TaskDefinition convertedDefinition =  new TaskDefinition(
-                    definition.getId(),
-                    definition.getType(),
-                    resolvedConfig,
-                    definition.getRetryPolicy()
-            );
-
-            WorkflowTask task = taskRegistry.createTask(convertedDefinition);
-            TaskExecutionResult result = taskExecutor.execute(taskId, task, context, definition.getRetryPolicy());
-            taskExecutionResults.add(result);
-
-            if (result.getStatus() == TaskStatus.SUCCESS) {
-                context.putOutput(taskId, result.getOutput());
-            } else if (result.getStatus() == TaskStatus.CANCELLED) {
-                addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because workflow execution was cancelled");
-                return new WorkflowExecutionResult(
-                        workflow.getId(),
-                        WorkflowStatus.CANCELLED,
-                        taskExecutionResults
-                );
-            } else {
-                addSkippedTasks(executionOrder, taskExecutionResults, taskId, "Skipped because task '" + taskId + "' failed");
-                return new WorkflowExecutionResult(
-                        workflow.getId(),
-                        WorkflowStatus.FAILED,
-                        taskExecutionResults
-                );
-            }
-        }
-
-        return new WorkflowExecutionResult(
-                workflow.getId(),
-                WorkflowStatus.SUCCESS,
-                taskExecutionResults
-        );
+        return WorkflowExecutionResult.from(compiledWorkflow.getId(), workflowState);
     }
 
-    private void addSkippedTasks(List<String> executionOrder, List<TaskExecutionResult> taskExecutionResults, String stoppedTaskId, String message) {
-        boolean pastStoppedTaskId = false;
+    private void executeTask(CompiledWorkflow compiledWorkflow, String taskId, WorkflowState workflowState) {
+        Set<String> unsuccessfulPredecessors = findUnsuccessfulPredecessors(compiledWorkflow, taskId, workflowState);
 
-        for (String taskId : executionOrder) {
-            if (taskId.equals(stoppedTaskId)) {
-                pastStoppedTaskId = true;
-                continue;
-            }
+        if (!(unsuccessfulPredecessors.isEmpty())) {
+            TaskExecutionResult result = TaskExecutionResult.skipped(taskId, "Skipped because prerequisite tasks did not succeed: " + unsuccessfulPredecessors);
 
-            if (pastStoppedTaskId) {
-                taskExecutionResults.add(TaskExecutionResult.skipped(taskId, message));
+            workflowState.markFinalState(result);
+
+            return;
+        }
+
+        CompiledTask compiledTask = compiledWorkflow.getCompiledTasks().get(taskId);
+
+        if (compiledTask == null) {
+            throw new IllegalStateException("Compiled workflow does not contain compiled task '" + taskId + "'");
+        }
+
+        workflowState.markReady(taskId);
+        workflowState.markRunning(taskId);
+
+        TaskExecutionResult taskExecutionResult;
+
+        try {
+            TaskType taskType = compiledTask.getType();
+
+            TaskTypeRegistration<?, ?> registration = taskRegistry.getRegistration(taskType);
+
+            taskExecutionResult = executeTypedTask(compiledTask, registration, workflowState);
+        } catch (Exception exception) {
+            taskExecutionResult = TaskExecutionResult.failure(taskId, 0, exception);
+        }
+
+        workflowState.markFinalState(taskExecutionResult);
+    }
+
+    private Set<String> findUnsuccessfulPredecessors(CompiledWorkflow workflow, String taskId, WorkflowState workflowState) {
+        Set<String> predecessors = workflow.getPredecessors().getOrDefault(taskId, Set.of());
+
+        Set<String> unsuccessfulPredecessors = new LinkedHashSet<>();
+
+        for (String predecessorTaskId : predecessors) {
+            TaskState taskState = workflowState.getTaskState(predecessorTaskId);
+
+            if (taskState != TaskState.SUCCEEDED) {
+                unsuccessfulPredecessors.add(predecessorTaskId);
             }
         }
+
+        return Collections.unmodifiableSet(new LinkedHashSet<>(unsuccessfulPredecessors));
+    }
+
+    private <I, O> TaskExecutionResult executeTypedTask(CompiledTask compiledTask, TaskTypeRegistration<I, O> registration, WorkflowState workflowState) {
+        Map<String, Object> resolvedInput = inputResolver.resolve(compiledTask.getCompiledTaskInput(), workflowState);
+
+        ValueValidator valueValidator = new ValueValidator();
+
+        valueValidator.validate(compiledTask.getTaskId() + ".input", resolvedInput, registration.getInputSchema());
+
+        I mappedInput = registration.getInputMapper().map(resolvedInput);
+
+        return taskExecutor.execute(compiledTask.getTaskId(), mappedInput, compiledTask.getRetryPolicy(), registration);
     }
 }

@@ -1,16 +1,14 @@
 package engine.cli;
 
 import java.nio.file.Path;
-import engine.compilation.ExecutionPlan;
-import engine.compilation.WorkflowCompiler;
+import engine.compilation.*;
 import engine.execution.*;
 import engine.graph.TopologicalSorter;
-import engine.interpolation.TaskOutputConverter;
+import engine.resolution.TaskInputResolver;
 import engine.io.WorkflowJsonLoader;
 import engine.task.TaskRegistry;
-import engine.task.tasks.DefaultTasks;
-import engine.validation.WorkflowValidator;
-import engine.workflow.Workflow;
+import engine.task.tasks.DefaultTaskRegistryCreator;
+import engine.workflow.WorkflowDefinition;
 
 public class Main {
     public static void main(String[] args) {
@@ -28,6 +26,7 @@ public class Main {
                     case "--validate":
                         validateWorkflow(Path.of(args[++i]));
                         System.out.println("Workflow at " + args[i] + " is valid");
+                        break;
                     default:
                         System.out.println("Unknown argument type: " + args[i]);
                         System.exit(1);
@@ -42,51 +41,61 @@ public class Main {
     private static void runWorkflow(Path workflowPath) throws Exception {
         WorkflowJsonLoader workflowJsonLoader = new WorkflowJsonLoader();
 
-        Workflow workflow = workflowJsonLoader.loadFromFile(workflowPath);
+        WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
 
-        TaskRegistry registry = DefaultTasks.buildDefaultRegistry();
-
-        WorkflowValidator validator = new WorkflowValidator(registry);
+        DefaultTaskRegistryCreator defaultTaskRegistryCreator = new DefaultTaskRegistryCreator();
+        TaskRegistry taskRegistry = defaultTaskRegistryCreator.createRegistry();
 
         TopologicalSorter sorter = new TopologicalSorter();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
+        ReferenceCollector referenceCollector = new ReferenceCollector();
 
-        ExecutionPlan plan = compiler.createPlan(workflow);
+        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, sorter, referenceCollector);
+        CompiledWorkflow compiledWorkflow = workflowCompiler.compile(workflowDefinition);
 
-        TaskExecutor taskExecutor = new TaskExecutor();
+        TaskInputResolver taskInputResolver = new TaskInputResolver();
 
-        TaskOutputConverter taskOutputConverter = new TaskOutputConverter();
+        TaskExecutor taskExecutor = new TaskExecutor(new ValueValidator());
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(registry, taskExecutor, taskOutputConverter);
+        WorkflowExecutor workflowExecutor = new WorkflowExecutor(taskRegistry, taskInputResolver, taskExecutor);
+        WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(compiledWorkflow);
 
-        WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(plan);
-
-        for (TaskExecutionResult taskExecutionResult : workflowExecutionResult.getTaskResults()) {
+        for (TaskExecutionResult taskExecutionResult : workflowExecutionResult.getTaskExecutionResults().values()) {
             System.out.println(taskExecutionResult.getTaskId() + " -> " + taskExecutionResult.getStatus());
 
-            if (taskExecutionResult.getErrorMessage() != null) {
-                System.out.println("  error message: " + taskExecutionResult.getErrorMessage());
+            if (taskExecutionResult.getMessage() != null) {
+                System.out.println("  message: " + taskExecutionResult.getMessage());
             }
 
             if (taskExecutionResult.getOutput() != null) {
                 System.out.println("  output: " + taskExecutionResult.getOutput());
             }
+
+            System.out.println("  attempts: " + taskExecutionResult.getAttemptCount());
+        }
+
+        WorkflowStatus workflowStatus = workflowExecutionResult.getWorkflowStatus();
+
+        System.out.println("\nWorkflow Status: " + compiledWorkflow.getId() + " -> " + workflowStatus);
+
+        if (workflowStatus == WorkflowStatus.FAILED || workflowStatus == WorkflowStatus.CANCELLED) {
+            System.exit(1);
         }
     }
 
     private static void validateWorkflow(Path workflowPath) throws Exception {
         WorkflowJsonLoader workflowJsonLoader = new WorkflowJsonLoader();
 
-        Workflow workflow = workflowJsonLoader.loadFromFile(workflowPath);
-        TaskRegistry registry = DefaultTasks.buildDefaultRegistry();
+        WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
 
-        WorkflowValidator validator = new WorkflowValidator(registry);
+        DefaultTaskRegistryCreator defaultTaskRegistryCreator = new DefaultTaskRegistryCreator();
+        TaskRegistry taskRegistry = defaultTaskRegistryCreator.createRegistry();
 
         TopologicalSorter sorter = new TopologicalSorter();
 
-        WorkflowCompiler compiler = new WorkflowCompiler(validator, sorter);
+        ReferenceCollector referenceCollector = new ReferenceCollector();
 
-        compiler.createPlan(workflow);
+        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, sorter, referenceCollector);
+        workflowCompiler.compile(workflowDefinition);
     }
 }

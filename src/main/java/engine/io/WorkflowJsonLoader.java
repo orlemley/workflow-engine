@@ -6,25 +6,26 @@ import java.nio.file.Path;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import engine.policy.RetryPolicy;
 import engine.policy.RetryStrategy;
-import engine.workflow.Workflow;
+import engine.task.TaskType;
+import engine.workflow.WorkflowDefinition;
 import engine.workflow.TaskDefinition;
 
 public class WorkflowJsonLoader {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public Workflow loadFromFile(Path path) throws IOException {
+    public WorkflowDefinition loadFromFile(Path path) throws IOException {
         WorkflowJson workflowJson = objectMapper.readValue(path.toFile(), WorkflowJson.class);
 
         return toWorkflow(workflowJson);
     }
 
-    public Workflow loadFromJson(String json) throws IOException {
+    public WorkflowDefinition loadFromJson(String json) throws IOException {
         WorkflowJson workflowJson = objectMapper.readValue(json, WorkflowJson.class);
 
         return toWorkflow(workflowJson);
     }
 
-    private Workflow toWorkflow(WorkflowJson workflowJson) {
+    private WorkflowDefinition toWorkflow(WorkflowJson workflowJson) {
         String workflowId = workflowJson.id;
 
         if (workflowId == null || workflowId.isBlank()) {
@@ -37,35 +38,108 @@ public class WorkflowJsonLoader {
             throw new IllegalArgumentException("Workflow tasks cannot be null");
         }
 
-        Workflow workflow = new Workflow(workflowId);
+        WorkflowDefinition workflowDefinition = new WorkflowDefinition(workflowId);
 
-        for (TaskJson taskJson : taskJsons) {
+        for (int index = 0; index < taskJsons.size(); index++) {
+            TaskJson taskJson = taskJsons.get(index);
+
+            if (taskJson == null) {
+                throw new IllegalArgumentException("Task JSON at index " + index + " in tasks list cannot be null");
+            }
+
+            String taskId = taskJson.id;
+
+            if (taskId == null || taskId.isBlank()) {
+                throw new IllegalArgumentException("Task JSON at index " + index + " in tasks list has a null or blank id");
+            }
+
+            TaskTypeJson taskTypeJson = taskJson.type;
+
+            if (taskTypeJson == null) {
+                throw new IllegalArgumentException("Type cannot be null for task '" + taskId + "'");
+            }
+
+            String taskTypeName = taskTypeJson.name;
+
+            if (taskTypeName == null || taskTypeName.isBlank()) {
+                throw new IllegalArgumentException("Type name cannot be null or blank for task '" + taskId + "'");
+            }
+
+            Integer taskTypeVersion = taskTypeJson.version;
+
+            if (taskTypeVersion == null) {
+                throw new IllegalArgumentException("Type version cannot be null for task '" + taskId + "'");
+            }
+
+            if (taskTypeVersion < 1) {
+                throw new IllegalArgumentException("Type version cannot be less than 1 for task '" + taskId + "'");
+            }
+
+            TaskType taskType = new TaskType(taskTypeName, taskTypeVersion);
+
             RetryPolicyJson retryPolicyJson = taskJson.retryPolicy;
-
             RetryPolicy retryPolicy;
 
             if (retryPolicyJson != null) {
                 RetryStrategy retryStrategy = parseRetryStrategy(retryPolicyJson.strategy);
 
-                retryPolicy = new RetryPolicy(retryStrategy, retryPolicyJson.maxAttempts, retryPolicyJson.initialDelayMs);
+                Integer maxAttempts = retryPolicyJson.maxAttempts;
+
+                if (maxAttempts == null) {
+                    throw new IllegalArgumentException("Retry policy max attempts cannot be null for task '" + taskId + "'");
+                }
+
+                if (maxAttempts < 1) {
+                    throw new IllegalArgumentException("Retry policy max attempts cannot be less than 1 for task '" + taskId + "'");
+                }
+
+                Long initialDelayMs = retryPolicyJson.initialDelayMs;
+
+                if (initialDelayMs == null) {
+                    throw new IllegalArgumentException("Retry policy initial delay ms cannot be null for task '" + taskId + "'");
+                }
+
+                if (initialDelayMs < 0) {
+                    throw new IllegalArgumentException("Retry policy initial delay ms cannot be less than 0 for task '" + taskId + "'");
+                }
+
+                retryPolicy = new RetryPolicy(retryStrategy, maxAttempts, initialDelayMs);
             } else {
                 retryPolicy = RetryPolicy.none();
             }
 
-            TaskDefinition taskDefinition = new TaskDefinition(taskJson.id, taskJson.type, taskJson.config, retryPolicy);
+            TaskDefinition taskDefinition = new TaskDefinition(taskJson.id, taskType, taskJson.config, retryPolicy);
 
-            workflow.addTask(taskDefinition);
+            workflowDefinition.addTask(taskDefinition);
         }
 
         List<DependencyJson> dependencyJsons = workflowJson.dependencies;
 
         if (dependencyJsons != null) {
-            for (DependencyJson dependencyJson : dependencyJsons) {
-                workflow.addDependency(dependencyJson.from, dependencyJson.to);
+            for (int index = 0; index < dependencyJsons.size(); index++) {
+                DependencyJson dependencyJson = workflowJson.dependencies.get(index);
+
+                if (dependencyJson == null) {
+                    throw new IllegalArgumentException("Dependency JSON at index " + index + " in dependencies list cannot be null");
+                }
+
+                String prerequisiteTaskId = dependencyJson.from;
+
+                if (prerequisiteTaskId == null) {
+                    throw new IllegalArgumentException("Prerequisite task id at index " + index + " in dependencies list cannot be null");
+                }
+
+                String dependentTaskId = dependencyJson.to;
+
+                if (dependentTaskId == null) {
+                    throw new IllegalArgumentException("Dependent task id at index " + index + " in dependencies list cannot be null");
+                }
+
+                workflowDefinition.addDependency(prerequisiteTaskId, dependentTaskId);
             }
         }
 
-        return workflow;
+        return workflowDefinition;
     }
 
     private RetryStrategy parseRetryStrategy(String strategyName) {

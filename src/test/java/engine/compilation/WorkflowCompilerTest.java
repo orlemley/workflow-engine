@@ -1,95 +1,172 @@
 package engine.compilation;
-
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-import java.util.List;
-import java.util.Map;
 import engine.graph.TopologicalSorter;
 import engine.policy.RetryPolicy;
+import engine.support.TestHelpers;
 import engine.task.TaskRegistry;
-import engine.task.tasks.PrintMessageTaskFactory;
-import engine.validation.WorkflowValidator;
+import engine.task.TaskRegistryBuilder;
+import engine.task.TaskType;
+import engine.workflow.Dependency;
 import engine.workflow.TaskDefinition;
-import engine.workflow.Workflow;
+import engine.workflow.WorkflowDefinition;
 
 class WorkflowCompilerTest {
-    @Test
-    void compileReturnsExecutionPlanForValidWorkflow() {
-        TaskRegistry registry = new TaskRegistry();
+    private WorkflowCompiler compiler;
 
-        registry.register("print.message", new PrintMessageTaskFactory());
+    @BeforeEach
+    void setUp() {
+        TaskType taskType = new TaskType("basic", 1);
 
-        Workflow workflow = new Workflow("workflow-1");
+        TaskRegistryBuilder taskRegistryBuilder = new TaskRegistryBuilder().register(TestHelpers.createBasicTestRegistration(taskType));
 
-        workflow.addTask(new TaskDefinition(
-                "task-1",
-                "print.message",
-                Map.of("message", "start"),
-                RetryPolicy.none()
-        ));
+        TaskRegistry taskRegistry = taskRegistryBuilder.buildTaskRegistry();
 
-        workflow.addTask(new TaskDefinition(
-                "task-2",
-                "print.message",
-                Map.of("message", "end"),
-                RetryPolicy.none()
-        ));
-
-        workflow.addDependency("task-1", "task-2");
-
-        WorkflowCompiler compiler = new WorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
-
-        ExecutionPlan plan = compiler.createPlan(workflow);
-
-        assertSame(workflow, plan.getWorkflow());
-        assertEquals(List.of("task-1", "task-2"), plan.getExecutionOrder());
+        compiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector());
     }
 
     @Test
-    void compileThrowsForInvalidWorkflow() {
-        TaskRegistry registry = new TaskRegistry();
+    void compilesWorkflowWithExplicitDependency() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
 
-        Workflow workflow = new Workflow("workflow-1");
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "input 2"));
+        workflow.addDependency("task-1", "task-2");
 
-        workflow.addTask(new TaskDefinition(
-                "task-1",
-                "unknown",
-                Map.of(),
-                RetryPolicy.none()
-        ));
+        CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
 
-        WorkflowCompiler compiler = new WorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
+        List<String> topologicalOrder = compiledWorkflow.getTopologicalOrder();
 
-        assertThrows(IllegalArgumentException.class, () -> compiler.createPlan(workflow));
+        Map<String, Set<String>> predecessors = compiledWorkflow.getPredecessors();
+        Map<String, Set<String>> successors = compiledWorkflow.getSuccessors();
+
+        assertEquals("workflow-1", compiledWorkflow.getId());
+        assertEquals(Set.of("task-1", "task-2"), compiledWorkflow.getCompiledTasks().keySet());
+
+        assertEquals(Set.of(), predecessors.get("task-1"));
+        assertEquals(Set.of("task-1"), predecessors.get("task-2"));
+
+        assertEquals(Set.of("task-2"), successors.get("task-1"));
+        assertEquals(Set.of(), successors.get("task-2"));
+
+        assertTrue(topologicalOrder.indexOf("task-1") < topologicalOrder.indexOf("task-2"));
     }
 
     @Test
-    void compileThrowsForCyclicWorkflow() {
-        TaskRegistry registry = new TaskRegistry();
+    void addsDependencyForOutputReference() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
 
-        registry.register("print.message", new PrintMessageTaskFactory());
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "{{task-1.exampleOutput}}"));
 
-        Workflow workflow = new Workflow("workflow-1");
+        CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
 
-        workflow.addTask(new TaskDefinition(
-                "task-1",
-                "print.message",
-                Map.of("message", "start"),
-                RetryPolicy.none()
-        ));
+        List<String> topologicalOrder = compiledWorkflow.getTopologicalOrder();
 
-        workflow.addTask(new TaskDefinition(
-                "task-2",
-                "print.message",
-                Map.of("message", "end"),
-                RetryPolicy.none()
-        ));
+        assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-2"));
+        assertEquals(Set.of("task-2"), compiledWorkflow.getSuccessors().get("task-1"));
+
+        assertTrue(topologicalOrder.indexOf("task-1") < topologicalOrder.indexOf("task-2"));
+    }
+
+    @Test
+    void combinesExplicitAndReferencedDependenciesWithoutDuplicates() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "{{task-1.exampleOutput}}"));
 
         workflow.addDependency("task-1", "task-2");
-        workflow.addDependency("task-2", "task-1");
 
-        WorkflowCompiler compiler = new WorkflowCompiler(new WorkflowValidator(registry), new TopologicalSorter());
+        CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
 
-        assertThrows(IllegalArgumentException.class, () -> compiler.createPlan(workflow));
+        assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-2"));
+        assertEquals(Set.of("task-2"), compiledWorkflow.getSuccessors().get("task-1"));
+    }
+
+    @Test
+    void throwsIfUnregisteredTaskType() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(new TaskDefinition("task-1", new TaskType("unregistered", 1), Map.of("exampleInput", "input 1"), RetryPolicy.none()));
+
+        WorkflowCompilationException exception = assertThrows(WorkflowCompilationException.class, () -> compiler.compile(workflow));
+
+        assertTrue(exception.getMessage().contains("not registered"));
+    }
+
+    @Test
+    void throwsIfMissingPrerequisiteTask() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "input 2"));
+        workflow.addDependency("task-1", "task-2");
+
+        WorkflowCompilationException exception = assertThrows(WorkflowCompilationException.class, () -> compiler.compile(workflow));
+
+        assertEquals("Dependency references missing prerequisite task 'task-1'", exception.getMessage());
+    }
+
+    @Test
+    void throwsIfMissingDependentTask() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input-1"));
+        workflow.addDependency("task-1", "task-2");
+
+        WorkflowCompilationException exception = assertThrows(WorkflowCompilationException.class, () -> compiler.compile(workflow));
+
+        assertEquals("Dependency references missing dependent task 'task-2'", exception.getMessage());
+    }
+
+    @Test
+    void throwsIfTaskDependsOnSelf() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
+        workflow.addDependency("task-1", "task-1");
+
+        WorkflowCompilationException exception = assertThrows(WorkflowCompilationException.class, () -> compiler.compile(workflow));
+
+        assertEquals("Task 'task-1' cannot depend on itself", exception.getMessage());
+    }
+
+    @Test
+    void rejectsDuplicateIdsWhenValidatingDefinitions() {
+        Map<String, TaskDefinition> definitions = new LinkedHashMap<>();
+
+        definitions.put("first-task-1", TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
+        definitions.put("task-2", TestHelpers.createBasicTaskWithInputField("task-1", "input 2"));
+
+        WorkflowCompilationException exception = assertThrows(WorkflowCompilationException.class, () -> compiler.validateDefinitions(definitions));
+
+        assertEquals("Duplicate task id: 'task-1'", exception.getMessage());
+    }
+
+    @Test
+    void buildsEmptyDependencySetsForIndependentTasks() {
+        Map<String, Map<String, Set<String>>> dependencySetMaps = compiler.buildDependencySetMaps(Set.of("task-1", "task-2"), Set.of());
+
+        Map<String, Set<String>> predecessors = dependencySetMaps.get("predecessors");
+        Map<String, Set<String>> successors = dependencySetMaps.get("successors");
+
+        assertEquals(Set.of(), predecessors.get("task-1"));
+        assertEquals(Set.of(), predecessors.get("task-2"));
+        assertEquals(Set.of(), successors.get("task-1"));
+        assertEquals(Set.of(), successors.get("task-2"));
+    }
+
+    @Test
+    void dependencyMapsAndNestedSetsAreUnmodifiable() {
+        Map<String, Map<String, Set<String>>> dependencySetMaps = compiler.buildDependencySetMaps(Set.of("task-1", "task-2"), Set.of(new Dependency("task-1", "task-2")));
+
+        assertThrows(UnsupportedOperationException.class, () -> dependencySetMaps.get("predecessors").put("task-3", Set.of()));
+
+        assertThrows(UnsupportedOperationException.class, () -> dependencySetMaps.get("predecessors").get("task-2").add("task-3"));
     }
 }

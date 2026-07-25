@@ -4,27 +4,27 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.ArrayDeque;
 import java.util.Queue;
-import engine.workflow.Workflow;
 import engine.workflow.Dependency;
 
 public class TopologicalSorter {
-    public List<String> sort(Workflow workflow) {
+    public List<String> sort(Set<String> taskIds, Set<Dependency> dependencies) {
         Map<String, Integer> inCounts = new HashMap<>();
         Map<String, List<String>> nextLists = new HashMap<>();
 
-        for (String taskId : workflow.getTaskDefinitions().keySet()) {
+        for (String taskId : taskIds) {
             inCounts.put(taskId, 0);
             nextLists.put(taskId, new ArrayList<>());
         }
 
-        for (Dependency dependency : workflow.getDependencies()) {
-            String fromTaskId = dependency.getFromTaskId();
-            String toTaskId = dependency.getToTaskId();
+        for (Dependency dependency : dependencies) {
+            String prerequisiteTaskId = dependency.getPrerequisiteTaskId();
+            String dependentTaskId = dependency.getDependentTaskId();
 
-            nextLists.get(fromTaskId).add(toTaskId);
-            inCounts.put(toTaskId, inCounts.get(toTaskId) + 1);
+            nextLists.get(prerequisiteTaskId).add(dependentTaskId);
+            inCounts.put(dependentTaskId, inCounts.get(dependentTaskId) + 1);
         }
 
         Queue<String> availableTasks = new ArrayDeque<>();
@@ -50,7 +50,7 @@ public class TopologicalSorter {
             }
         }
 
-        if (executionOrder.size() != workflow.getTaskDefinitions().size()) {
+        if (executionOrder.size() != taskIds.size()) {
             throw new IllegalArgumentException("Workflow contains a cycle");
         }
 

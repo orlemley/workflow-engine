@@ -1,89 +1,58 @@
 package engine.graph;
 
+import java.util.List;
+import java.util.Set;
+import engine.workflow.Dependency;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-import java.util.List;
-import java.util.Map;
-import engine.policy.RetryPolicy;
-import engine.workflow.TaskDefinition;
-import engine.workflow.Workflow;
 
 class TopologicalSorterTest {
+    private final TopologicalSorter sorter = new TopologicalSorter();
 
     @Test
-    void sortsSingleDependencyInCorrectOrder() {
-        Workflow workflow = new Workflow("workflow");
+    void sortsLinearDependencyChain() {
+        Set<String> taskIds = Set.of("task-1", "task-2", "task-3");
+        Set<Dependency> dependencies = Set.of(
+                new Dependency("task-1", "task-2"),
+                new Dependency("task-2", "task-3")
+        );
 
-        workflow.addTask(task("task-1"));
-        workflow.addTask(task("task-2"));
-
-        workflow.addDependency("task-1", "task-2");
-
-        TopologicalSorter sorter = new TopologicalSorter();
-
-        List<String> order = sorter.sort(workflow);
-
-        assertEquals(List.of("task-1", "task-2"), order);
-    }
-
-    @Test
-    void sortsChainInCorrectOrder() {
-        Workflow workflow = new Workflow("workflow");
-
-        workflow.addTask(task("task-1"));
-        workflow.addTask(task("task-2"));
-        workflow.addTask(task("task-3"));
-
-        workflow.addDependency("task-1", "task-2");
-        workflow.addDependency("task-2", "task-3");
-
-        TopologicalSorter sorter = new TopologicalSorter();
-
-        List<String> order = sorter.sort(workflow);
+        List<String> order = sorter.sort(taskIds, dependencies);
 
         assertEquals(List.of("task-1", "task-2", "task-3"), order);
     }
 
     @Test
-    void placesDependencyBeforeDependentTask() {
-        Workflow workflow = new Workflow("workflow");
+    void putsPrerequisitesBeforeDependents() {
+        Set<String> taskIds = Set.of("task-1", "task-2", "task-3", "task-4");
+        Set<Dependency> dependencies = Set.of(
+                new Dependency("task-1", "task-2"),
+                new Dependency("task-1", "task-3"),
+                new Dependency("task-2", "task-4"),
+                new Dependency("task-3", "task-4")
+        );
 
-        workflow.addTask(task("task-1"));
-        workflow.addTask(task("task-2"));
-        workflow.addTask(task("task-3"));
+        List<String> order = sorter.sort(taskIds, dependencies);
 
-        workflow.addDependency("task-1", "task-3");
-        workflow.addDependency("task-2", "task-3");
-
-        TopologicalSorter sorter = new TopologicalSorter();
-
-        List<String> order = sorter.sort(workflow);
-
+        assertEquals(4, order.size());
+        assertTrue(order.containsAll(List.of("task-1", "task-2", "task-3", "task-4")));
+        assertTrue(order.indexOf("task-1") < order.indexOf("task-2"));
         assertTrue(order.indexOf("task-1") < order.indexOf("task-3"));
-        assertTrue(order.indexOf("task-2") < order.indexOf("task-3"));
+        assertTrue(order.indexOf("task-2") < order.indexOf("task-4"));
+        assertTrue(order.indexOf("task-3") < order.indexOf("task-4"));
     }
 
     @Test
-    void throwsWhenWorkflowHasCycle() {
-        Workflow workflow = new Workflow("workflow");
-
-        workflow.addTask(task("task-1"));
-        workflow.addTask(task("task-2"));
-
-        workflow.addDependency("task-1", "task-2");
-        workflow.addDependency("task-2", "task-1");
-
-        TopologicalSorter sorter = new TopologicalSorter();
-
-        assertThrows(IllegalArgumentException.class, () -> sorter.sort(workflow));
-    }
-
-    private TaskDefinition task(String id) {
-        return new TaskDefinition(
-                id,
-                "test",
-                Map.of(),
-                RetryPolicy.none()
+    void throwsIfCycle() {
+        Set<String> taskIds = Set.of("task-1", "task-2", "task-3");
+        Set<Dependency> dependencies = Set.of(
+                new Dependency("task-1", "task-2"),
+                new Dependency("task-2", "task-3"),
+                new Dependency("task-3", "task-1")
         );
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> sorter.sort(taskIds, dependencies));
+
+        assertEquals("Workflow contains a cycle", exception.getMessage());
     }
 }

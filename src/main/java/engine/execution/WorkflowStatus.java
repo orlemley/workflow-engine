@@ -1,7 +1,7 @@
 package engine.execution;
 
 public enum WorkflowStatus {
-    SUCCESS,
+    SUCCEEDED,
     FAILED,
     CANCELLED
 }
