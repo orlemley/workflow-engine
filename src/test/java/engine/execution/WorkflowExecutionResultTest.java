@@ -38,17 +38,17 @@ class WorkflowExecutionResultTest {
     }
 
     @Test
-    void cancellationTakesPrecedenceWhenPresent() {
+    void failureTakesPrecedenceWhenPresent() {
         WorkflowState workflowState = TestHelpers.createTestWorkflowState();
         workflowState.markReady("task-1");
         workflowState.markRunning("task-1");
-        workflowState.markFinalState(TaskExecutionResult.failure("task-1", 1, new RuntimeException("failed")));
+        workflowState.markFinalState(TaskExecutionResult.cancelled("task-1", 1, "cancelled"));
         workflowState.markReady("task-2");
         workflowState.markRunning("task-2");
-        workflowState.markFinalState(TaskExecutionResult.cancelled("task-2", 1, "cancelled"));
+        workflowState.markFinalState(TaskExecutionResult.failure("task-2", 1, new RuntimeException("failed")));
 
         WorkflowExecutionResult result = WorkflowExecutionResult.from("workflow-1", workflowState);
 
-        assertEquals(WorkflowStatus.CANCELLED, result.getWorkflowStatus());
+        assertEquals(WorkflowStatus.FAILED, result.getWorkflowStatus());
     }
 }

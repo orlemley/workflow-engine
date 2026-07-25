@@ -33,11 +33,10 @@ public class WorkflowExecutionResult {
                 failed = true;
             }
         }
-
-        if (cancelled) {
-            return new WorkflowExecutionResult(workflowId, WorkflowStatus.CANCELLED, taskExecutionResults);
-        } else if (failed) {
+        if (failed) {
             return new WorkflowExecutionResult(workflowId, WorkflowStatus.FAILED, taskExecutionResults);
+        } else if (cancelled) {
+            return new WorkflowExecutionResult(workflowId, WorkflowStatus.CANCELLED, taskExecutionResults);
         } else {
             return new WorkflowExecutionResult(workflowId, WorkflowStatus.SUCCEEDED, taskExecutionResults);
         }

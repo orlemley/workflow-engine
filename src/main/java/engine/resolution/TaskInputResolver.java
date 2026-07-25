@@ -135,9 +135,17 @@ public class TaskInputResolver {
 
                 Map<String, Object> outputMap = taskExecutionResult.getOutput();
 
+                if (!outputMap.containsKey(outputReference.getOutputName())) {
+                    throw new IllegalStateException("Task '" + referencedTaskId + "' does not contain output '" + outputReference.getOutputName() + "'");
+                }
+
                 Object output = outputMap.get(outputReference.getOutputName());
 
-                resolvedTemplate.append(String.valueOf(output));
+                if (output == null) {
+                    throw new IllegalStateException("Cannot resolve null output '" + referencedTaskId + "." + outputReference.getOutputName() + "' into a string template");
+                }
+
+                resolvedTemplate.append(output);
             }
         }
 

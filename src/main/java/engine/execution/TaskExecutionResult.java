@@ -39,10 +39,6 @@ public class TaskExecutionResult {
             throw new IllegalArgumentException("Failed task execution result cannot have null error");
         }
 
-        if (status == TaskStatus.FAILED && message == null) {
-            throw new IllegalArgumentException("Failed task execution result cannot have an error with null message");
-        }
-
         if (status == TaskStatus.SKIPPED && output != null) {
             throw new IllegalArgumentException("Skipped task execution result cannot have non-null output");
         }

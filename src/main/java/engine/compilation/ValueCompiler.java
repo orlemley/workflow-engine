@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 
 import engine.compilation.value.*;
 import engine.task.TaskType;
+import engine.task.TaskTypeRegistration;
 
 public class ValueCompiler {
     private static final Pattern OUTPUT_REFERENCE_PATTERN = Pattern.compile("^\\{\\{\\s*([A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+)\\s*}}$");
@@ -202,7 +203,7 @@ public class ValueCompiler {
                 parts.add(new StringTemplatePart(literalText));
             }
 
-            OutputReference outputReference = compileReference(inputPath, matcher.group(1), matcher.group(2), valueSchema, context);
+            OutputReference outputReference = compileTemplateReference(inputPath, matcher.group(1), matcher.group(2), context);
 
             parts.add(new OutputReferenceTemplatePart(outputReference)
             );
@@ -238,6 +239,36 @@ public class ValueCompiler {
 
         if (!(isSchemaCompatible(valueSchema, referencedTaskOutputSchema))) {
             throw new WorkflowCompilationException("Schema of field '" + inputPath + "' is not compatible with schema of referenced field '" + referencedTaskId + "." + outputName + "'");
+        }
+
+        return new OutputReference(referencedTaskId, outputName);
+    }
+
+    private OutputReference compileTemplateReference(String inputPath, String referencedTaskId, String outputName, TaskCompilationContext context) {
+        String currentTaskId = context.getCurrentTaskId();
+
+        if (!(context.containsTask(referencedTaskId))) {
+            throw new WorkflowCompilationException("Task referenced by '" + currentTaskId + "' " + inputPath + " does not exist: " + referencedTaskId);
+        }
+
+        if (currentTaskId.equals(referencedTaskId)) {
+            throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + " cannot reference an output from its own task");
+        }
+
+        TaskType referencedTaskType = context.getTaskDefinition(referencedTaskId).getType();
+
+        TaskTypeRegistration<?, ?> registration = context.getTaskRegistry().getRegistration(referencedTaskType);
+
+        ValueSchema outputSchema = registration.getOutputSchema().getSchemaMap().get(outputName);
+
+        if (outputSchema == null) {
+            throw new WorkflowCompilationException("Task '" + referencedTaskId + "' does not have an output named '" + outputName + "'");
+        }
+
+        if (!(outputSchema instanceof StringSchema || outputSchema instanceof IntegerSchema
+                || outputSchema instanceof NumberSchema || outputSchema instanceof BooleanSchema
+                || outputSchema instanceof AnySchema)) {
+            throw new WorkflowCompilationException("Schema of output '" + referencedTaskId + "." + outputName + "' is not compatible with template reference");
         }
 
         return new OutputReference(referencedTaskId, outputName);

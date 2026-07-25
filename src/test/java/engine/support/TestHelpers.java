@@ -81,6 +81,15 @@ public final class TestHelpers {
         );
     }
 
+    public static TaskDefinition createBasicTaskWithEmptyInput(String id) {
+        return new TaskDefinition(
+                id,
+                new TaskType("basic", 1),
+                Map.of(),
+                RetryPolicy.none()
+        );
+    }
+
     public static CompiledTask createBasicCompiledTaskWithInputField(String taskId, String input) {
         return new CompiledTask(
                 taskId,

@@ -61,6 +61,10 @@ public class TaskExecutor {
 
             try {
                 taskAttemptResult = taskAttemptExecutor.execute(mappedInput, taskExecutionContext);
+
+                if (taskAttemptResult == null) {
+                    taskAttemptResult = TaskAttemptResult.failure(new WorkflowExecutionException("Task returned a null task attempt result"));
+                }
             } catch (Exception exception) {
                 taskAttemptResult = TaskAttemptResult.failure(exception);
             }
@@ -72,7 +76,7 @@ public class TaskExecutor {
                     valueValidator.validate(taskId + ".output", outputMap, outputSchema);
 
                     return TaskExecutionResult.success(taskId, outputMap, attempt);
-                } catch (WorkflowExecutionException exception) {
+                } catch (Exception exception) {
                     taskAttemptResult = TaskAttemptResult.failure(exception);
                 }
             }

@@ -73,6 +73,14 @@ public class Main {
 
             System.out.println("  attempts: " + taskExecutionResult.getAttemptCount());
         }
+
+        WorkflowStatus workflowStatus = workflowExecutionResult.getWorkflowStatus();
+
+        System.out.println("\nWorkflow Status: " + compiledWorkflow.getId() + " -> " + workflowStatus);
+
+        if (workflowStatus == WorkflowStatus.FAILED || workflowStatus == WorkflowStatus.CANCELLED) {
+            System.exit(1);
+        }
     }
 
     private static void validateWorkflow(Path workflowPath) throws Exception {

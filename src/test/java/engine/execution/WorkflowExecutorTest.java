@@ -19,7 +19,6 @@ import engine.task.TaskRegistryBuilder;
 import engine.task.TaskType;
 
 class WorkflowExecutorTest {
-
     @Test
     void executesIndependentTasksSuccessfully() {
         TaskRegistryBuilder taskRegistryBuilder = new TaskRegistryBuilder().register(TestHelpers.createBasicTestRegistration(new TaskType("basic", 1)));
