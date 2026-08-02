@@ -7,7 +7,7 @@ import engine.execution.TaskExecutionResult;
 import engine.compilation.CompiledWorkflow;
 
 public class WorkflowState {
-    private final Map<String, TaskState> taskStates;
+    private final Map<String, TaskRunStatus> taskStates;
     private final Map<String, TaskExecutionResult> results;
 
     public WorkflowState(CompiledWorkflow workflow) {
@@ -15,18 +15,18 @@ public class WorkflowState {
             throw new IllegalArgumentException("Compiled workflow cannot be null");
         }
 
-        Map<String, TaskState> initialStates = new LinkedHashMap<>();
+        Map<String, TaskRunStatus> initialStates = new LinkedHashMap<>();
 
         for (String taskId : workflow.getCompiledTasks().keySet()) {
-            initialStates.put(taskId, TaskState.PENDING);
+            initialStates.put(taskId, TaskRunStatus.PENDING);
         }
 
         this.taskStates = initialStates;
         this.results = new LinkedHashMap<>();
     }
 
-    public TaskState getTaskState(String taskId) {
-        TaskState state = taskStates.get(taskId);
+    public TaskRunStatus getTaskState(String taskId) {
+        TaskRunStatus state = taskStates.get(taskId);
 
         if (state == null) {
             throw new IllegalArgumentException("Unknown task id: " + taskId);
@@ -36,11 +36,11 @@ public class WorkflowState {
     }
 
     public void markReady(String taskId) {
-        changeStatus(taskId, TaskState.PENDING, TaskState.READY);
+        changeStatus(taskId, TaskRunStatus.PENDING, TaskRunStatus.READY);
     }
 
     public void markRunning(String taskId) {
-        changeStatus(taskId, TaskState.READY, TaskState.RUNNING);
+        changeStatus(taskId, TaskRunStatus.READY, TaskRunStatus.RUNNING);
     }
 
     public void markFinalState(TaskExecutionResult taskExecutionResult) {
@@ -50,18 +50,18 @@ public class WorkflowState {
 
         String taskId = taskExecutionResult.getTaskId();
 
-        TaskState currentState = getTaskState(taskId);
+        TaskRunStatus currentState = getTaskState(taskId);
 
-        TaskState finalState = TaskState.from(taskExecutionResult.getStatus());
+        TaskRunStatus finalState = TaskRunStatus.from(taskExecutionResult.getStatus());
 
         switch (finalState) {
             case SUCCEEDED, FAILED, CANCELLED:
-                if (currentState != TaskState.RUNNING) {
+                if (currentState != TaskRunStatus.RUNNING) {
                     throw new IllegalStateException("Task '" + taskId + "' cannot be marked finished because it is currently " + currentState);
                 }
                 break;
             case SKIPPED:
-                if (currentState != TaskState.PENDING && currentState != TaskState.READY) {
+                if (currentState != TaskRunStatus.PENDING && currentState != TaskRunStatus.READY) {
                     throw new IllegalStateException("Task '" + taskId + "' cannot be skipped because it is currently " + currentState);
                 }
                 break;
@@ -78,7 +78,7 @@ public class WorkflowState {
         return results.get(taskId);
     }
 
-    public Map<String, TaskState> getTaskStates() {
+    public Map<String, TaskRunStatus> getTaskStates() {
         return Collections.unmodifiableMap(new LinkedHashMap<>(taskStates));
     }
 
@@ -86,8 +86,8 @@ public class WorkflowState {
         return Collections.unmodifiableMap(new LinkedHashMap<>(results));
     }
 
-    private void changeStatus(String taskId, TaskState expectedState, TaskState newState) {
-        TaskState currentState = getTaskState(taskId);
+    private void changeStatus(String taskId, TaskRunStatus expectedState, TaskRunStatus newState) {
+        TaskRunStatus currentState = getTaskState(taskId);
 
         if (currentState != expectedState) {
             throw new IllegalStateException("Cannot change task '" + taskId + "' from " + expectedState + " to " + newState + " because " + taskId + " is currently " + currentState);
