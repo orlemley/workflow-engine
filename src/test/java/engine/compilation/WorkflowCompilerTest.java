@@ -54,6 +54,8 @@ class WorkflowCompilerTest {
         assertEquals(Set.of("task-2"), successors.get("task-1"));
         assertEquals(Set.of(), successors.get("task-2"));
 
+        assertEquals(Set.of("task-1"), compiledWorkflow.getRootTaskIds());
+
         assertTrue(topologicalOrder.indexOf("task-1") < topologicalOrder.indexOf("task-2"));
     }
 
@@ -70,6 +72,8 @@ class WorkflowCompilerTest {
 
         assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-2"));
         assertEquals(Set.of("task-2"), compiledWorkflow.getSuccessors().get("task-1"));
+
+        assertEquals(Set.of("task-1"), compiledWorkflow.getRootTaskIds());
 
         assertTrue(topologicalOrder.indexOf("task-1") < topologicalOrder.indexOf("task-2"));
     }
@@ -168,5 +172,44 @@ class WorkflowCompilerTest {
         assertThrows(UnsupportedOperationException.class, () -> dependencySetMaps.get("predecessors").put("task-3", Set.of()));
 
         assertThrows(UnsupportedOperationException.class, () -> dependencySetMaps.get("predecessors").get("task-2").add("task-3"));
+    }
+
+    @Test
+    void identifiesMultipleRootTasks() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "input 2"));
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-3", "input 3"));
+
+        workflow.addDependency("task-1", "task-3");
+        workflow.addDependency("task-2", "task-3");
+
+        CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
+
+        assertEquals(Set.of("task-1", "task-2"), compiledWorkflow.getRootTaskIds());
+    }
+
+    @Test
+    void identifiesEveryIndependentTaskAsRoot() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "input 2"));
+
+        CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
+
+        assertEquals(Set.of("task-1", "task-2"), compiledWorkflow.getRootTaskIds());
+    }
+
+    @Test
+    void compiledRootTaskIdsAreUnmodifiable() {
+        WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
+
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input"));
+
+        CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
+
+        assertThrows(UnsupportedOperationException.class, () -> compiledWorkflow.getRootTaskIds().add("task-2"));
     }
 }

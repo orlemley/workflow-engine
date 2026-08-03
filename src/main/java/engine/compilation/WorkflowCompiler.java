@@ -65,18 +65,24 @@ public class WorkflowCompiler {
 
         Map<String, Map<String, Set<String>>> dependencySetMaps = buildDependencySetMaps(compiledTasks.keySet(), dependencies);
 
+        Map<String, Set<String>> predecessors = dependencySetMaps.get("predecessors");
+        Map<String, Set<String>> successors = dependencySetMaps.get("successors");
+
+        Set<String> rootTaskIds = findRootTaskIds(predecessors);
+
         List<String> topologicalOrder = topologicalSorter.sort(compiledTasks.keySet(), dependencies);
 
         return new CompiledWorkflow(
                 workflowDefinition.getId(),
                 compiledTasks,
-                dependencySetMaps.get("predecessors"),
-                dependencySetMaps.get("successors"),
+                predecessors,
+                successors,
+                rootTaskIds,
                 topologicalOrder
         );
     }
 
-    public Map<String, TaskDefinition> validateDefinitions(Map<String, TaskDefinition> rawTaskDefinitions) {
+    private Map<String, TaskDefinition> validateDefinitions(Map<String, TaskDefinition> rawTaskDefinitions) {
         Map<String, TaskDefinition> validatedTaskDefinitions = new LinkedHashMap<>();
 
         for (TaskDefinition rawTaskDefinition : rawTaskDefinitions.values()) {
@@ -107,7 +113,7 @@ public class WorkflowCompiler {
         return validatedTaskDefinitions;
     }
 
-    public Map<String, CompiledTask> compileTaskDefinitions(Map<String, TaskDefinition> taskDefinitions) {
+    private Map<String, CompiledTask> compileTaskDefinitions(Map<String, TaskDefinition> taskDefinitions) {
         Map<String, CompiledTask> compiledTasks = new LinkedHashMap<>();
 
         for (Map.Entry<String, TaskDefinition> entry : taskDefinitions.entrySet()) {
@@ -153,7 +159,7 @@ public class WorkflowCompiler {
         return compiledTasks;
     }
 
-    public Set<Dependency> compileDependencies(WorkflowDefinition workflowDefinition, Map<String, CompiledTask> compiledTasks) {
+    private Set<Dependency> compileDependencies(WorkflowDefinition workflowDefinition, Map<String, CompiledTask> compiledTasks) {
         Set<Dependency> compiledDependencies = new LinkedHashSet<>();
 
         for (Dependency rawDependency : workflowDefinition.getDependencies()) {
@@ -175,7 +181,7 @@ public class WorkflowCompiler {
             String dependentTaskId = rawDependency.getDependentTaskId();
 
             if (dependentTaskId == null || dependentTaskId.isBlank()) {
-                throw new WorkflowCompilationException("Depedenent task id cannot be null or blank");
+                throw new WorkflowCompilationException("Dependent task id cannot be null or blank");
             }
 
             if (!(compiledTasks.containsKey(dependentTaskId))) {
@@ -216,7 +222,7 @@ public class WorkflowCompiler {
         return Set.copyOf(compiledDependencies);
     }
 
-    public Map<String, Map<String, Set<String>>> buildDependencySetMaps(Set<String> taskIds, Set<Dependency> dependencies) {
+    private Map<String, Map<String, Set<String>>> buildDependencySetMaps(Set<String> taskIds, Set<Dependency> dependencies) {
         Map<String, Set<String>> predecessors = new LinkedHashMap<>();
         Map<String, Set<String>> successors = new LinkedHashMap<>();
 
@@ -236,7 +242,7 @@ public class WorkflowCompiler {
         Map<String, Set<String>> predecessorsImmutableSets = new LinkedHashMap<>();
 
         for (Map.Entry<String, Set<String>> entry : predecessors.entrySet()) {
-            predecessorsImmutableSets.put(entry.getKey(), Set.copyOf(entry.getValue()));
+            predecessorsImmutableSets.put(entry.getKey(), Collections.unmodifiableSet(new LinkedHashSet<>(entry.getValue())));
         }
 
         Map<String, Set<String>> predecessorsImmutableMap = Collections.unmodifiableMap(new LinkedHashMap<>(predecessorsImmutableSets));
@@ -244,7 +250,7 @@ public class WorkflowCompiler {
         Map<String, Set<String>> successorsImmutableSets = new LinkedHashMap<>();
 
         for (Map.Entry<String, Set<String>> entry : successors.entrySet()) {
-            successorsImmutableSets.put(entry.getKey(), Set.copyOf(entry.getValue()));
+            successorsImmutableSets.put(entry.getKey(), Collections.unmodifiableSet(new LinkedHashSet<>(entry.getValue())));
         }
 
         Map<String, Set<String>> successorsImmutableMap = Collections.unmodifiableMap(new LinkedHashMap<>(successorsImmutableSets));
@@ -255,5 +261,36 @@ public class WorkflowCompiler {
         dependencySetMaps.put("successors", successorsImmutableMap);
 
         return dependencySetMaps;
+    }
+
+    private Set<String> findRootTaskIds(Map<String, Set<String>> predecessors) {
+        if (predecessors == null) {
+            throw new IllegalArgumentException("Predecessors cannot be null");
+        }
+
+        Set<String> rootTaskIds = new LinkedHashSet<>();
+
+        for (Map.Entry<String, Set<String>> entry : predecessors.entrySet()) {
+            String taskId = entry.getKey();
+            Set<String> taskPredecessors = entry.getValue();
+
+            if (taskId == null || taskId.isBlank()) {
+                throw new IllegalStateException("Predecessor map contains a null task id key");
+            }
+
+            if (taskPredecessors == null) {
+                throw new IllegalStateException("Predecessors set cannot be null for task: " + taskId);
+            }
+
+            if (taskPredecessors.isEmpty()) {
+                rootTaskIds.add(taskId);
+            }
+        }
+
+        if (rootTaskIds.isEmpty()) {
+            throw new WorkflowCompilationException("Workflow contains no root tasks");
+        }
+
+        return Collections.unmodifiableSet(new LinkedHashSet<>(rootTaskIds));
     }
 }
