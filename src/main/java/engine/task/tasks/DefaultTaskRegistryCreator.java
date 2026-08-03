@@ -1,6 +1,7 @@
 package engine.task.tasks;
 
 import engine.compilation.ValueCompiler;
+import engine.execution.DefaultTaskFailureClassifier;
 import engine.task.TaskRegistry;
 import engine.task.TaskRegistryBuilder;
 import engine.task.TaskType;
@@ -27,7 +28,8 @@ public class DefaultTaskRegistryCreator {
                         new PrintMessageTaskInputCompiler(PrintMessageTaskSchema.getInputSchema(), new ValueCompiler()),
                         new PrintMessageTaskInputMapper(),
                         new PrintMessageTaskOutputMapper(),
-                        new PrintMessageTaskAttemptExecutor()
+                        new PrintMessageTaskAttemptExecutor(),
+                        new DefaultTaskFailureClassifier<>()
                 )
         );
 
@@ -39,7 +41,8 @@ public class DefaultTaskRegistryCreator {
                         new ReadFileTaskInputCompiler(ReadFileTaskSchema.getInputSchema(), new ValueCompiler()),
                         new ReadFileTaskInputMapper(),
                         new ReadFileTaskOutputMapper(),
-                        new ReadFileTaskAttemptExecutor()
+                        new ReadFileTaskAttemptExecutor(),
+                        new ReadFileTaskFailureClassifier()
                 )
         );
 
@@ -51,7 +54,8 @@ public class DefaultTaskRegistryCreator {
                         new WriteFileTaskInputCompiler(WriteFileTaskSchema.getInputSchema(), new ValueCompiler()),
                         new WriteFileTaskInputMapper(),
                         new WriteFileTaskOutputMapper(),
-                        new WriteFileTaskAttemptExecutor()
+                        new WriteFileTaskAttemptExecutor(),
+                        new WriteFileTaskFailureClassifier()
                 )
         );
 

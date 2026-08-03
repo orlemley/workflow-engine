@@ -2,6 +2,7 @@ package engine.task;
 
 import engine.compilation.TaskInputCompiler;
 import engine.compilation.value.ObjectSchema;
+import engine.execution.TaskFailureClassifier;
 import engine.execution.TaskInputMapper;
 import engine.execution.TaskAttemptExecutor;
 import engine.execution.TaskOutputMapper;
@@ -14,8 +15,9 @@ public class TaskTypeRegistration<I, O> {
     private final TaskInputMapper<I> taskInputMapper;
     private final TaskOutputMapper<O> taskOutputMapper;
     private final TaskAttemptExecutor<I, O> taskAttemptExecutor;
+    private final TaskFailureClassifier<I> taskFailureClassifier;
 
-    public TaskTypeRegistration(TaskType type, ObjectSchema inputSchema, ObjectSchema outputSchema, TaskInputCompiler taskInputCompiler, TaskInputMapper<I> taskInputMapper, TaskOutputMapper<O> taskOutputMapper, TaskAttemptExecutor<I, O> taskAttemptExecutor) {
+    public TaskTypeRegistration(TaskType type, ObjectSchema inputSchema, ObjectSchema outputSchema, TaskInputCompiler taskInputCompiler, TaskInputMapper<I> taskInputMapper, TaskOutputMapper<O> taskOutputMapper, TaskAttemptExecutor<I, O> taskAttemptExecutor, TaskFailureClassifier<I> taskFailureClassifier) {
         if (type == null) {
             throw new IllegalArgumentException("Task type cannot be null");
         }
@@ -44,6 +46,10 @@ public class TaskTypeRegistration<I, O> {
             throw new IllegalArgumentException("Attempt executor cannot be null");
         }
 
+        if (taskFailureClassifier == null) {
+            throw new IllegalArgumentException("Task failure classifier cannot be null")
+        }
+
         this.type = type;
         this.inputSchema = inputSchema;
         this.outputSchema = outputSchema;
@@ -51,6 +57,7 @@ public class TaskTypeRegistration<I, O> {
         this.taskInputMapper = taskInputMapper;
         this.taskOutputMapper =  taskOutputMapper;
         this.taskAttemptExecutor = taskAttemptExecutor;
+        this.taskFailureClassifier = taskFailureClassifier;
     }
 
     public TaskType getType() {
@@ -79,5 +86,9 @@ public class TaskTypeRegistration<I, O> {
 
     public TaskAttemptExecutor<I, O> getAttemptExecutor() {
         return taskAttemptExecutor;
+    }
+
+    public TaskFailureClassifier<I> getTaskFailureClassifier() {
+        return taskFailureClassifier;
     }
 }

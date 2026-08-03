@@ -1,0 +1,14 @@
+package engine.execution;
+
+public enum TaskFailurePhase {
+    INPUT_RESOLUTION,
+    INPUT_RECORDING,
+    INPUT_MAPPING,
+    TASK_EXECUTION,
+    OUTPUT_PROCESSING,
+    RESULT_RECORDING,
+    DISPATCH,
+    ENGINE_CONFIGURATION,
+    LEASE_RECOVERY,
+    CANCELLATION
+}
