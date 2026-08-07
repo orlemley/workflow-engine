@@ -1,22 +1,34 @@
 package engine.compilation;
 
-import java.util.*;
+import engine.workflow.Dependency;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.List;
+import java.util.Collections;
 
 public class CompiledWorkflow {
     private final String id;
     private final Map<String, CompiledTask> compiledTasks;
+    private final Set<Dependency> dependencies;
     private final Map<String, Set<String>> predecessors;
     private final Map<String, Set<String>> successors;
     private final Set<String> rootTaskIds;
     private final List<String> topologicalOrder;
 
-    public CompiledWorkflow(String id, Map<String, CompiledTask> compiledTasks, Map<String, Set<String>> predecessors, Map<String, Set<String>> successors, Set<String> rootTaskIds, List<String> topologicalOrder) {
+    public CompiledWorkflow(String id, Map<String, CompiledTask> compiledTasks, Set<Dependency> dependencies, Map<String, Set<String>> predecessors, Map<String, Set<String>> successors, Set<String> rootTaskIds, List<String> topologicalOrder) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("Id cannot be null or blank");
         }
 
         if (compiledTasks == null || compiledTasks.isEmpty()) {
             throw new IllegalArgumentException("Compiled tasks cannot be null or empty");
+        }
+
+        if (dependencies == null) {
+            throw new IllegalArgumentException("Dependencies cannot be null");
         }
 
         if (predecessors == null) {
@@ -37,6 +49,7 @@ public class CompiledWorkflow {
 
         this.id = id;
         this.compiledTasks = Collections.unmodifiableMap(new LinkedHashMap<>(compiledTasks));
+        this.dependencies = dependencies;
         this.predecessors = immutableSetMapCopy(new LinkedHashMap<>(predecessors));
         this.successors = immutableSetMapCopy(new LinkedHashMap<>(successors));
         this.rootTaskIds = Collections.unmodifiableSet(new LinkedHashSet<>(rootTaskIds));
@@ -71,6 +84,10 @@ public class CompiledWorkflow {
 
     public Map<String, CompiledTask> getCompiledTasks() {
         return compiledTasks;
+    }
+
+    public Set<Dependency> getDependencies() {
+        return dependencies;
     }
 
     public Map<String, Set<String>> getPredecessors() {

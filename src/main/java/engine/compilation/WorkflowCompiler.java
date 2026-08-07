@@ -75,6 +75,7 @@ public class WorkflowCompiler {
         return new CompiledWorkflow(
                 workflowDefinition.getId(),
                 compiledTasks,
+                dependencies,
                 predecessors,
                 successors,
                 rootTaskIds,
