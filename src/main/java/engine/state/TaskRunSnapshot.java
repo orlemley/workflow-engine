@@ -2,18 +2,20 @@ package engine.state;
 
 import java.util.Map;
 import java.time.Instant;
-
 import engine.execution.TaskFailure;
 
 public class TaskRunSnapshot {
     private final String workflowRunId;
     private final String taskId;
     private final TaskRunStatus taskRunStatus;
+    private final SuccessorProcessingStatus successorProcessingStatus;
     private final int attemptCount;
     private final String idempotencyKey;
     private final Map<String, Object> resolvedInput;
     private final Map<String, Object> output;
     private final TaskFailure lastFailure;
+    private final String schedulerId;
+    private final Instant successorProcessingLeaseExpirationTime;
     private final Instant nextAttemptTime;
     private final Instant creationTime;
     private final Instant readyTime;
@@ -23,7 +25,7 @@ public class TaskRunSnapshot {
     private final String skipReason;
     private final long version;
 
-    public TaskRunSnapshot(String workflowRunId, String taskId, TaskRunStatus taskRunStatus, int attemptCount, String idempotencyKey, Map<String, Object> resolvedInput, Map<String, Object> output, TaskFailure lastFailure, Instant nextAttemptTime, Instant creationTime, Instant readyTime, Instant startTime, Instant completionTime, String cancellationReason, String skipReason, long version) {
+    public TaskRunSnapshot(String workflowRunId, String taskId, TaskRunStatus taskRunStatus, SuccessorProcessingStatus successorProcessingStatus, int attemptCount, String idempotencyKey, Map<String, Object> resolvedInput, Map<String, Object> output, TaskFailure lastFailure, String schedulerId, Instant successorProcessingLeaseExpirationTime, Instant nextAttemptTime, Instant creationTime, Instant readyTime, Instant startTime, Instant completionTime, String cancellationReason, String skipReason, long version) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
@@ -34,6 +36,10 @@ public class TaskRunSnapshot {
 
         if (taskRunStatus == null) {
             throw new IllegalArgumentException("Task run status cannot be null");
+        }
+
+        if (successorProcessingStatus == null) {
+            throw new IllegalArgumentException("Successor processing status cannot be null");
         }
 
         if (attemptCount < 0) {
@@ -47,11 +53,14 @@ public class TaskRunSnapshot {
         this.workflowRunId = workflowRunId;
         this.taskId = taskId;
         this.taskRunStatus = taskRunStatus;
+        this.successorProcessingStatus = successorProcessingStatus;
         this.attemptCount = attemptCount;
         this.idempotencyKey = idempotencyKey;
         this.resolvedInput = resolvedInput == null ? Map.of() : resolvedInput;
         this.output = output == null ? Map.of() : output;
         this.lastFailure = lastFailure;
+        this.schedulerId = schedulerId;
+        this.successorProcessingLeaseExpirationTime = successorProcessingLeaseExpirationTime;
         this.nextAttemptTime = nextAttemptTime;
         this.creationTime = creationTime;
         this.readyTime = readyTime;
@@ -74,6 +83,10 @@ public class TaskRunSnapshot {
         return taskRunStatus;
     }
 
+    public SuccessorProcessingStatus getSuccessorProcessingStatus() {
+        return successorProcessingStatus;
+    }
+
     public int getAttemptCount() {
         return attemptCount;
     }
@@ -92,6 +105,14 @@ public class TaskRunSnapshot {
 
     public TaskFailure getLastFailure() {
         return lastFailure;
+    }
+
+    public String getSchedulerId() {
+        return schedulerId;
+    }
+
+    public Instant getSuccessorProcessingLeaseExpirationTime() {
+        return successorProcessingLeaseExpirationTime;
     }
 
     public Instant getNextAttemptTime() {

@@ -15,8 +15,6 @@ class MutableWorkflowRun {
     private Instant startTime;
     private Instant completionTime;
     String cancellationReason;
-    TaskFailure workflowFailure;
-
     long version;
 
     MutableWorkflowRun(String workflowRunId, String compiledWorkflowId, Instant creationTime) {
@@ -48,7 +46,6 @@ class MutableWorkflowRun {
                 startTime,
                 completionTime,
                 cancellationReason,
-                workflowFailure,
                 version
         );
     }
@@ -95,10 +92,6 @@ class MutableWorkflowRun {
 
     public void setCancellationReason(String cancellationReason) {
         this.cancellationReason = cancellationReason;
-    }
-
-    public void setWorkflowFailure(TaskFailure workflowFailure) {
-        this.workflowFailure = workflowFailure;
     }
 
     public void incrementVersion() {

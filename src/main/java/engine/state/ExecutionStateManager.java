@@ -1,11 +1,15 @@
 package engine.state;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import java.time.Instant;
+import java.util.Set;
+
 import engine.compilation.CompiledWorkflow;
 import engine.execution.TaskFailure;
+import engine.execution.WorkflowCompletionResult;
 
 public interface ExecutionStateManager {
 
@@ -18,7 +22,7 @@ public interface ExecutionStateManager {
             String compiledWorkflowId
     );
 
-    WorkflowRunSnapshot createWorkflowRun(
+    Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(
             String workflowRunId,
             String compiledWorkflowId
     );
@@ -29,6 +33,7 @@ public interface ExecutionStateManager {
 
     Optional<WorkflowRunSnapshot> tryStartWorkflowRun(
             String workflowRunId,
+            Set<String> rootTaskIds,
             Instant startTime,
             long expectedVersion
     );
@@ -58,14 +63,28 @@ public interface ExecutionStateManager {
             long expectedVersion
     );
 
-    Optional<TaskRunSnapshot> tryPromoteRetry(
+    Optional<TaskRunSnapshot> findNextReadyTask(
+            String workflowRunId
+    );
+
+    Optional<TaskRunSnapshot> tryPromoteNextEligibleRetry(
             String workflowRunId,
-            String taskId,
-            Instant readyTime,
-            long expectedVersion);
+            Instant readyTime
+    );
 
     Optional<TaskAttemptSnapshotResult> tryClaimTask(
             TaskClaimRequest request
+    );
+
+    Optional<TaskAttemptSnapshot> tryRenewAttemptLease(
+            String attemptId,
+            String workerId,
+            Duration leaseDuration,
+            long expectedVersion
+    );
+
+    Optional<ExpiredAttemptResult> findNextExpiredAttempt(
+            String workflowRunId
     );
 
     Optional<TaskAttemptSnapshotResult> tryRecordResolvedInput(
@@ -77,36 +96,102 @@ public interface ExecutionStateManager {
             long expectedTaskAttemptVersion
     );
 
-    TaskRunSnapshot markAttemptSucceeded(
+    Optional<TaskRunSnapshot> tryMarkAttemptSucceeded(
             String attemptId,
+            String workerId,
             Map<String, Object> output,
-            Instant completionTime
+            Instant completionTime,
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
     );
 
-    TaskRunSnapshot markAttemptWaitingForRetry(
+    Optional<TaskRunSnapshot> findNextPendingSuccessorProcessing(
+            String workflowRunId
+    );
+
+    Optional<TaskRunSnapshot> tryClaimSuccessorProcessing(
+            String workflowRunId,
+            String taskId,
+            String schedulerId,
+            Instant claimTime,
+            Instant leaseExpirationTime,
+            long expectedVersion
+    );
+
+    Optional<TaskRunSnapshot> tryCompleteSuccessorProcessing(
+            String workflowRunId,
+            String taskId,
+            long expectedVersion
+    );
+
+    Optional<TaskRunSnapshot> tryReleaseSuccessorProcessing(
+            String workflowRunId,
+            String taskId,
+            String schedulerId,
+            long expectedVersion
+    );
+
+    Optional<TaskRunSnapshot> tryRecoverSuccessorProcessing(
+            String workflowRunId,
+            String taskId,
+            long expectedVersion
+    );
+
+    Optional<TaskRunSnapshot> findNextExpiredSuccessorProcessing(
+            String workflowRunId
+    );
+
+    Optional<TaskRunSnapshot> tryMarkAttemptWaitingForRetry(
             String attemptId,
+            String workerId,
             TaskFailure taskFailure,
             Instant completionTime,
-            Instant nextAttemptTime
+            Instant nextAttemptTime,
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
     );
 
-    TaskRunSnapshot markAttemptPermanentlyFailed(
+    Optional<TaskRunSnapshot> tryMarkAttemptPermanentlyFailed(
             String attemptId,
+            String workerId,
             TaskFailure taskFailure,
-            Instant completionTime
+            Instant completionTime,
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
     );
 
-    TaskRunSnapshot markAttemptRequiresAttention(
+    Optional<TaskRunSnapshot> tryMarkAttemptRequiresAttention(
             String attemptId,
+            String workerId,
             TaskFailure taskFailure,
-            Instant completionTime
+            Instant completionTime,
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
     );
 
-    TaskRunSnapshot markTaskFailedBeforeAttempt(
+    Optional<TaskRunSnapshot> tryMarkTaskFailedBeforeAttempt(
             String workflowRunId,
             String taskId,
             TaskFailure taskFailure,
-            Instant completionTime
+            Instant completionTime,
+            long expectedVersion
+    );
+
+    Optional<TaskAttemptSnapshotResult> tryRecoverExpiredAttemptForRetry(
+            String attemptId,
+            TaskFailure taskFailure,
+            Instant completionTime,
+            Instant nextAttemptTime,
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
+    );
+
+    Optional<TaskAttemptSnapshotResult> tryRecoverExpiredAttemptForPermanentFailure(
+            String attemptId,
+            TaskFailure taskFailure,
+            Instant completionTime,
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
     );
 
     Optional<TaskRunSnapshot> tryMarkTaskSkipped(
@@ -114,6 +199,36 @@ public interface ExecutionStateManager {
             String taskId,
             String reason,
             Instant completionTime,
+            long expectedVersion
+    );
+
+    Optional<TaskRunSnapshot> tryMarkTaskCancelledBeforeAttempt(
+            String workflowRunId,
+            String taskId,
+            String cancellationReason,
+            Instant completionTime,
+            long expectedVersion
+    );
+
+    Optional<TaskRunSnapshot> tryMarkAttemptCancelled(
+            String attemptId,
+            String workerId,
+            String cancellationReason,
+            Instant completionTime,
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
+    );
+
+    Optional<TaskAttemptSnapshotResult> tryReleaseUndispatchedAttempt(
+            String attemptId,
+            String workerId,
+            Instant completionTime,
+            long expectedVersion
+    );
+
+    WorkflowCompletionResult tryCompleteWorkflowRun(
+            String workflowRunId,
+            Instant currentTime,
             long expectedVersion
     );
 

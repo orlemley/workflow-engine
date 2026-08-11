@@ -11,10 +11,9 @@ public class WorkflowRunSnapshot {
     private final Instant startTime;
     private final Instant completionTime;
     private final String cancellationReason;
-    private final TaskFailure workflowFailure;
     private final long version;
 
-    public WorkflowRunSnapshot(String workflowRunId, String compiledWorkflowId, WorkflowRunStatus workflowRunStatus, Instant creationTime, Instant startTime, Instant completionTime, String cancellationReason, TaskFailure workflowFailure, long version) {
+    public WorkflowRunSnapshot(String workflowRunId, String compiledWorkflowId, WorkflowRunStatus workflowRunStatus, Instant creationTime, Instant startTime, Instant completionTime, String cancellationReason, long version) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
@@ -42,7 +41,6 @@ public class WorkflowRunSnapshot {
         this.startTime = startTime;
         this.completionTime = completionTime;
         this.cancellationReason = cancellationReason;
-        this.workflowFailure = workflowFailure;
         this.version = version;
     }
 
@@ -72,10 +70,6 @@ public class WorkflowRunSnapshot {
 
     public String getCancellationReason() {
         return cancellationReason;
-    }
-
-    public TaskFailure getWorkflowFailure() {
-        return workflowFailure;
     }
 
     public long getVersion() {

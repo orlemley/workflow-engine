@@ -19,6 +19,7 @@ public class MutableTaskAttempt {
     private Instant completionTime;
     private Map<String, Object> output;
     private TaskFailure taskFailure;
+    private String cancellationReason;
     private String workerId;
     private Instant leaseExpirationTime;
     private long version;
@@ -74,6 +75,7 @@ public class MutableTaskAttempt {
                 completionTime,
                 output,
                 taskFailure,
+                cancellationReason,
                 workerId,
                 leaseExpirationTime,
                 version
@@ -96,6 +98,14 @@ public class MutableTaskAttempt {
         return taskAttemptStatus;
     }
 
+    String getWorkerId() {
+        return workerId;
+    }
+
+    Instant getLeaseExpirationTime() {
+        return leaseExpirationTime;
+    }
+
     long getVersion() {
         return version;
     }
@@ -114,6 +124,10 @@ public class MutableTaskAttempt {
 
     void setTaskFailure(TaskFailure taskFailure) {
         this.taskFailure = taskFailure;
+    }
+
+    void setCancellationReason(String cancellationReason) {
+        this.cancellationReason = cancellationReason;
     }
 
     void setWorkerId(String workerId) {

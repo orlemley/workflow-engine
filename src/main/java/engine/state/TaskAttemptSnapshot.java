@@ -15,11 +15,12 @@ public class TaskAttemptSnapshot {
     private final Instant completionTime;
     private final Map<String, Object> output;
     private final TaskFailure taskFailure;
+    private final String cancellationReason;
     private final String workerId;
     private final Instant leaseExpirationTime;
     private final long version;
 
-    public TaskAttemptSnapshot(String attemptId, String workflowRunId, String taskId, int attemptNumber, TaskAttemptStatus taskAttemptStatus, Instant startTime, Instant completionTime, Map<String, Object> output, TaskFailure taskFailure, String workerId, Instant leaseExpirationTime, long version) {
+    public TaskAttemptSnapshot(String attemptId, String workflowRunId, String taskId, int attemptNumber, TaskAttemptStatus taskAttemptStatus, Instant startTime, Instant completionTime, Map<String, Object> output, TaskFailure taskFailure, String cancellationReason, String workerId, Instant leaseExpirationTime, long version) {
         if (attemptId == null || attemptId.isBlank()) {
             throw new IllegalArgumentException("Attempt id cannot be null or blank");
         }
@@ -45,7 +46,7 @@ public class TaskAttemptSnapshot {
         }
 
         if (version < 0) {
-            throw new IllegalArgumentException("Task attempt version cannot be less than 0")
+            throw new IllegalArgumentException("Task attempt version cannot be less than 0");
         }
 
         this.attemptId = attemptId;
@@ -57,6 +58,7 @@ public class TaskAttemptSnapshot {
         this.completionTime = completionTime;
         this.output = output == null ? Map.of() : output;
         this.taskFailure = taskFailure;
+        this.cancellationReason = cancellationReason;
         this.workerId = workerId;
         this.leaseExpirationTime = leaseExpirationTime;
         this.version = version;
@@ -96,6 +98,10 @@ public class TaskAttemptSnapshot {
 
     public TaskFailure getTaskFailure() {
         return taskFailure;
+    }
+
+    public String getCancellationReason() {
+        return cancellationReason;
     }
 
     public String getWorkerId() {

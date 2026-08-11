@@ -21,6 +21,8 @@ class MutableTaskRun {
     private Map<String, Object> resolvedInput;
     private Map<String, Object> output;
     private TaskFailure lastFailure;
+    private String schedulerId;
+    private Instant successorProcessingLeaseExpirationTime;
     private Instant nextAttemptTime;
     private Instant readyTime;
     private Instant startTime;
@@ -51,6 +53,7 @@ class MutableTaskRun {
         this.idempotencyKey = idempotencyKey;
         this.creationTime = creationTime;
         this.taskRunStatus = TaskRunStatus.PENDING;
+        this.successorProcessingStatus = SuccessorProcessingStatus.NOT_REQUIRED;
         this.attemptCount = 0;
         this.version = 0;
     }
@@ -66,6 +69,8 @@ class MutableTaskRun {
                 resolvedInput,
                 output,
                 lastFailure,
+                schedulerId,
+                successorProcessingLeaseExpirationTime,
                 nextAttemptTime,
                 creationTime,
                 readyTime,
@@ -85,6 +90,10 @@ class MutableTaskRun {
         return taskRunStatus;
     }
 
+    SuccessorProcessingStatus getSuccessorProcessingStatus() {
+        return successorProcessingStatus;
+    }
+
     int getAttemptCount() {
         return attemptCount;
     }
@@ -93,12 +102,24 @@ class MutableTaskRun {
         return resolvedInput;
     }
 
+    String getSchedulerId() {
+        return schedulerId;
+    }
+
+    Instant getSuccessorProcessingLeaseExpirationTime() {
+        return successorProcessingLeaseExpirationTime;
+    }
+
     Instant getNextAttemptTime() {
         return nextAttemptTime;
     }
 
     Instant getStartTime() {
         return startTime;
+    }
+
+    String getCancellationReason() {
+        return cancellationReason;
     }
 
     long getVersion() {
@@ -127,6 +148,14 @@ class MutableTaskRun {
 
     void setLastFailure(TaskFailure lastFailure) {
         this.lastFailure = lastFailure;
+    }
+
+    void setSchedulerId(String schedulerId) {
+        this.schedulerId = schedulerId;
+    }
+
+    void setSuccessorProcessingLeaseExpirationTime(Instant successorProcessingLeaseExpirationTime) {
+        this.successorProcessingLeaseExpirationTime = successorProcessingLeaseExpirationTime;
     }
 
     void setNextAttemptTime(Instant nextAttemptTime) {
