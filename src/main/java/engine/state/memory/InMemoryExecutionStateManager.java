@@ -1,18 +1,21 @@
 package engine.state.memory;
 
+import java.time.Duration;
 import java.util.*;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.concurrent.locks.ReentrantLock;
-
 import engine.compilation.CompiledWorkflow;
 import engine.execution.TaskFailure;
+import engine.execution.WorkflowCompletionResult;
+import engine.hash.CompiledWorkflowHasher;
 import engine.state.*;
 import engine.values.ImmutableValues;
 
 public class InMemoryExecutionStateManager implements ExecutionStateManager {
     private final ReentrantLock lock = new ReentrantLock();
     private final Clock clock;
+    private final CompiledWorkflowHasher compiledWorkflowHasher;
     private final Map<String, StoredCompiledWorkflow> compiledWorkflows = new LinkedHashMap<>();
     private final Map<String, MutableWorkflowRun> workflowRuns = new LinkedHashMap<>();
     private final Map<TaskRunKey, MutableTaskRun> taskRuns = new LinkedHashMap<>();
@@ -21,13 +24,23 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     private final Map<WorkflowHashKey, String> compiledWorkflowIdByHash = new LinkedHashMap<>();
     private final Map<String, LinkedHashSet<String>> taskIdsByWorkflowRunId = new LinkedHashMap<>();
     private final Map<TaskRunKey, List<String>> attemptIdsByTaskRunKey = new LinkedHashMap<>();
+    private final Map<String, LinkedHashSet<String>> readyTaskIdsByWorkflowRunId = new LinkedHashMap<>();
+    private final Map<String, PriorityQueue<RetryWaitEntry>> retryWaitEntriesByWorkflowRunId = new LinkedHashMap<>();
+    private final Map<String, LinkedHashSet<String>> taskIdsPendingSuccessorProcessingByWorkflowRunId = new LinkedHashMap<>();
+    private final Map<String, PriorityQueue<AttemptLeaseExpirationEntry>> attemptLeaseExpirationEntriesByWorkflowRunId = new LinkedHashMap<>();
+    private final Map<String, PriorityQueue<SuccessorProcessingLeaseExpirationEntry>> successorProcessingLeaseExpirationEntriesByWorkflowRunId = new LinkedHashMap<>();
 
-    public InMemoryExecutionStateManager(Clock clock) {
+    public InMemoryExecutionStateManager(Clock clock, CompiledWorkflowHasher compiledWorkflowHasher) {
         if (clock == null) {
             throw new IllegalArgumentException("Clock cannot be null");
         }
 
+        if (compiledWorkflowHasher == null) {
+            throw new IllegalArgumentException("Compiled workflow hasher cannot be null");
+        }
+
         this.clock = clock;
+        this.compiledWorkflowHasher = compiledWorkflowHasher;
     }
 
     @Override
@@ -74,6 +87,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             );
 
             compiledWorkflows.put(compiledWorkflowId, storedCompiledWorkflow);
+            compiledWorkflowIdByHash.put(workflowHashKey, compiledWorkflowId);
 
             LinkedHashSet<String> compiledWorkflowIds = compiledWorkflowIdsByWorkflowId.get(workflowId);
 
@@ -113,7 +127,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public WorkflowRunSnapshot createWorkflowRun(String workflowRunId, String compiledWorkflowId) {
+    public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalStateException("Workflow run id cannot be null or blank");
         }
@@ -126,7 +140,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
         try {
             if (workflowRuns.containsKey(workflowRunId)) {
-                throw new IllegalStateException("Workflow run already exists: " + workflowRunId);
+                return Optional.empty();
             }
 
             StoredCompiledWorkflow storedCompiledWorkflow = compiledWorkflows.get(compiledWorkflowId);
@@ -158,7 +172,16 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             taskIdsByWorkflowRunId.put(workflowRunId, taskIds);
 
-            return workflowRun.getSnapshot();
+            readyTaskIdsByWorkflowRunId.put(workflowRunId, new LinkedHashSet<>());
+
+            retryWaitEntriesByWorkflowRunId.put(workflowRunId, new PriorityQueue<>());
+
+            taskIdsPendingSuccessorProcessingByWorkflowRunId.put(workflowRunId, new LinkedHashSet<>());
+
+            attemptLeaseExpirationEntriesByWorkflowRunId.put(workflowRunId, new PriorityQueue<>());
+            successorProcessingLeaseExpirationEntriesByWorkflowRunId.put(workflowRunId, new PriorityQueue<>());
+
+            return Optional.of(workflowRun.getSnapshot());
         } finally {
             lock.unlock();
         }
@@ -186,9 +209,13 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Instant startTime, long expectedVersion) {
+    public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Set<String> rootTaskIds, Instant startTime, long expectedVersion) {
         if (workflowRunId == null) {
             throw new IllegalArgumentException("Workflow run id cannot be null");
+        }
+
+        if (rootTaskIds == null) {
+            throw new IllegalArgumentException("Root task ids set cannot be null");
         }
 
         if (startTime == null) {
@@ -216,6 +243,40 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             if (workflowRun.getVersion() != expectedVersion){
                 return Optional.empty();
+            }
+
+            List<MutableTaskRun> rootTaskRuns = new ArrayList<>(rootTaskIds.size());
+
+            for (String rootTaskId : rootTaskIds) {
+                MutableTaskRun rootTaskRun = taskRuns.get(new TaskRunKey(workflowRunId, rootTaskId));
+
+                if (rootTaskRun == null) {
+                    throw new IllegalArgumentException("Root task run cannot be null: workflowId=" + workflowRunId + "; taskId=" + rootTaskId);
+                }
+
+                TaskRunStatus rootTaskRunStatus = rootTaskRun.getTaskRunStatus();
+
+                if (rootTaskRunStatus != TaskRunStatus.PENDING) {
+                    throw new IllegalStateException("Root task run must be PENDING when the workflow starts but it was " + rootTaskRunStatus + ": workflowRunId=" + workflowRunId + "; taskId=" + rootTaskId);
+                }
+
+                rootTaskRuns.add(rootTaskRun);
+            }
+
+            for (MutableTaskRun rootTaskRun : rootTaskRuns) {
+                rootTaskRun.setTaskRunStatus(TaskRunStatus.READY);
+
+                LinkedHashSet<String> readyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
+
+                if (readyTaskIds == null) {
+                    throw new IllegalStateException("Workflow run has no ready task id set associated with it: " + workflowRunId);
+                }
+
+                readyTaskIds.add(rootTaskRun.getTaskId());
+
+                rootTaskRun.setReadyTime(startTime);
+                rootTaskRun.setNextAttemptTime(null);
+                rootTaskRun.incrementVersion();
             }
 
             workflowRun.setWorkflowRunStatus(WorkflowRunStatus.RUNNING);
@@ -338,6 +399,15 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             }
 
             taskRun.setTaskRunStatus(TaskRunStatus.READY);
+
+            LinkedHashSet<String> readyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
+
+            if (readyTaskIds == null) {
+                throw new IllegalStateException("Workflow run has no ready task id set associated with it: " + workflowRunId);
+            }
+
+            readyTaskIds.add(taskId);
+
             taskRun.setReadyTime(readyTime);
             taskRun.setNextAttemptTime(null);
             taskRun.incrementVersion();
@@ -349,54 +419,37 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<TaskRunSnapshot> tryPromoteRetry(String workflowRunId, String taskId, Instant readyTime, long expectedVersion) {
+    public Optional<TaskRunSnapshot> findNextReadyTask(String workflowRunId) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
-        }
-
-        if (taskId == null || taskId.isBlank()) {
-            throw new IllegalArgumentException("Task id cannot be null or blank");
-        }
-
-        if (readyTime == null) {
-            throw new IllegalArgumentException("Ready time cannot be null");
-        }
-
-        if (expectedVersion < 0) {
-            throw new IllegalArgumentException("Expected version cannot be less than 0");
         }
 
         lock.lock();
 
         try {
+            LinkedHashSet<String> readyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
+
+            if (readyTaskIds == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            if (readyTaskIds.isEmpty()) {
+                return Optional.empty();
+            }
+
+            String taskId = readyTaskIds.iterator().next();
+
             MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
 
             if (taskRun == null) {
                 throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
             }
 
-            if (taskRun.getVersion() != expectedVersion) {
-                return Optional.empty();
+            TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.READY) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' has status " + taskRunStatus + " even though it is in the READY tasks index");
             }
-
-            if (taskRun.getTaskRunStatus() != TaskRunStatus.RETRY_WAIT) {
-                return Optional.empty();
-            }
-
-            Instant nextAttemptTime = taskRun.getNextAttemptTime();
-
-            if (nextAttemptTime == null) {
-                throw new IllegalStateException("Task in RETRY_WAIT has no next attempt time: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
-            }
-
-            if (readyTime.isBefore(nextAttemptTime)) {
-                return Optional.empty();
-            }
-
-            taskRun.setTaskRunStatus(TaskRunStatus.READY);
-            taskRun.setReadyTime(readyTime);
-            taskRun.setNextAttemptTime(null);
-            taskRun.incrementVersion();
 
             return Optional.of(taskRun.getSnapshot());
         } finally {
@@ -404,6 +457,87 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         }
     }
 
+    @Override
+    public Optional<TaskRunSnapshot> tryPromoteNextEligibleRetry(String workflowRunId, Instant readyTime) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (readyTime == null) {
+            throw new IllegalArgumentException("Ready time cannot be null");
+        }
+
+        lock.lock();
+
+        try {
+            PriorityQueue<RetryWaitEntry> retryWaitEntries = retryWaitEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (retryWaitEntries == null) {
+                throw new IllegalStateException("Workflow run has no retry wait entry priority queue associated with it: " + workflowRunId);
+            }
+
+            if (retryWaitEntries.isEmpty()) {
+                return Optional.empty();
+            }
+
+            while (!(retryWaitEntries.isEmpty())) {
+                RetryWaitEntry retryWaitEntry = retryWaitEntries.peek();
+
+                String taskId = retryWaitEntry.getTaskId();
+
+                MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+                if (taskRun == null) {
+                    throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+                }
+
+                Instant nextAttemptTime = taskRun.getNextAttemptTime();
+
+                if (nextAttemptTime == null) {
+                    throw new IllegalStateException("Task in RETRY_WAIT has no next attempt time: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+                }
+
+                if (
+                        taskRun.getVersion() != retryWaitEntry.getVersion()
+                        || taskRun.getTaskRunStatus() != TaskRunStatus.RETRY_WAIT
+                        || taskRun.getNextAttemptTime() != retryWaitEntry.getNextAttemptTime()
+                ) {
+                    retryWaitEntries.poll();
+
+                    continue;
+                }
+
+                if (readyTime.isBefore(nextAttemptTime)) {
+                    return Optional.empty();
+                }
+
+                RetryWaitEntry removedEntry = retryWaitEntries.poll();
+
+                if (removedEntry != retryWaitEntry) {
+                    throw new IllegalStateException("Retry wait entry priority queue head changed while state manager operations were locked");
+                }
+
+                LinkedHashSet<String> readyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
+
+                if (readyTaskIds == null) {
+                    throw new IllegalStateException("Workflow run has no ready task id set associated with it: " + workflowRunId);
+                }
+
+                readyTaskIds.add(taskId);
+
+                taskRun.setTaskRunStatus(TaskRunStatus.READY);
+                taskRun.setReadyTime(readyTime);
+                taskRun.setNextAttemptTime(null);
+                taskRun.incrementVersion();
+
+                return Optional.of(taskRun.getSnapshot());
+            }
+
+            return Optional.empty();
+        } finally {
+            lock.unlock();
+        }
+    }
 
     @Override
     public Optional<TaskAttemptSnapshotResult> tryClaimTask(TaskClaimRequest request) {
@@ -454,6 +588,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             int attemptNumber = taskRun.getAttemptCount() + 1;
             Instant startTime = request.getStartTime();
+            Instant leaseExpirationTime = request.getLeaseExpirationTime();
 
             MutableTaskAttempt taskAttempt = new MutableTaskAttempt(
                     attemptId,
@@ -462,7 +597,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                     attemptNumber,
                     startTime,
                     request.getWorkerId(),
-                    request.getLeaseExpirationTime()
+                    leaseExpirationTime
             );
 
             taskAttempts.put(attemptId, taskAttempt);
@@ -474,6 +609,14 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             }
 
             attemptIds.add(attemptId);
+
+            PriorityQueue<AttemptLeaseExpirationEntry> attemptLeaseExpirationEntries = attemptLeaseExpirationEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (attemptLeaseExpirationEntries == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' has no attempt lease expiration priority queue associated with it");
+            }
+
+            attemptLeaseExpirationEntries.add(new AttemptLeaseExpirationEntry(leaseExpirationTime, attemptId, taskAttempt.getVersion()));
 
             taskRun.setTaskRunStatus(TaskRunStatus.RUNNING);
 
@@ -488,6 +631,154 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskRun.incrementVersion();
 
             return Optional.of(new TaskAttemptSnapshotResult(taskRun.getSnapshot(), taskAttempt.getSnapshot()));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskAttemptSnapshot> tryRenewAttemptLease(String attemptId, String workerId, Duration leaseDuration, long expectedVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
+        }
+
+        if (leaseDuration == null) {
+            throw new IllegalArgumentException("Lease duration cannot be null");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
+
+            if (taskAttempt == null) {
+                throw new IllegalStateException("Mutable task attempt cannot be null: " + attemptId);
+            }
+
+            if (taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getWorkerId().equals(workerId))) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getLeaseExpirationTime().isBefore(clock.instant())) {
+                return Optional.empty();
+            }
+
+            String workflowRunId = taskAttempt.getWorkflowRunId();
+            String taskId = taskAttempt.getTaskId();
+
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getTaskRunStatus() != TaskRunStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            taskAttempt.setLeaseExpirationTime(clock.instant().plus(leaseDuration));
+            taskAttempt.incrementVersion();
+
+            PriorityQueue<AttemptLeaseExpirationEntry> attemptLeaseExpirationEntries = attemptLeaseExpirationEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (attemptLeaseExpirationEntries == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' has no attempt lease expiration priority queue associated with it");
+            }
+
+            attemptLeaseExpirationEntries.add(new AttemptLeaseExpirationEntry(taskAttempt.getLeaseExpirationTime(), attemptId, taskAttempt.getVersion()));
+
+            return Optional.of(taskAttempt.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<ExpiredAttemptResult> findNextExpiredAttempt(String workflowRunId) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        lock.lock();
+
+        try {
+            Instant now = clock.instant();
+
+            PriorityQueue<AttemptLeaseExpirationEntry> attemptLeaseExpirationEntries = attemptLeaseExpirationEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (attemptLeaseExpirationEntries == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' has no attempt lease expiration priority queue associated with it");
+            }
+
+            if (attemptLeaseExpirationEntries.isEmpty()) {
+                return Optional.empty();
+            }
+
+            while (!(attemptLeaseExpirationEntries).isEmpty()) {
+                AttemptLeaseExpirationEntry entry = attemptLeaseExpirationEntries.peek();
+
+                String attemptId = entry.getAttemptId();
+
+                MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
+
+                if (taskAttempt == null) {
+                    throw new IllegalStateException("Mutable task attempt cannot be null: " + attemptId);
+                }
+
+                if (taskAttempt.getVersion() != entry.getAttemptVersion()
+                        || taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING
+                        || !(taskAttempt.getLeaseExpirationTime().equals(entry.getLeaseExpirationTime()))) {
+                    attemptLeaseExpirationEntries.poll();
+
+                    continue;
+                }
+
+                if (entry.getLeaseExpirationTime().isAfter(now)) {
+                    return Optional.empty();
+                }
+
+                String taskId = taskAttempt.getTaskId();
+
+                MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+                if (taskRun == null) {
+                    throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+                }
+
+                TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
+
+                if (taskRunStatus != TaskRunStatus.RUNNING) {
+                    throw new IllegalStateException("Cannot recover expired attempt because its task '" + taskId + "' in workflow '" + workflowRunId + "' is not RUNNING");
+                }
+
+                MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+                if (workflowRun == null) {
+                    throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
+                }
+
+                String compiledWorkflowId = workflowRun.getCompiledWorkflowId();
+
+                return Optional.of(new ExpiredAttemptResult(compiledWorkflowId, taskRun.getSnapshot(), taskAttempt.getSnapshot()));
+            }
+
+            return Optional.empty();
         } finally {
             lock.unlock();
         }
@@ -554,8 +845,11 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             if (taskRunResolvedInput == null) {
                 taskRun.setResolvedInput(attemptResolvedInput);
             } else if (!(taskRunResolvedInput.equals(attemptResolvedInput))) {
-                throw new IllegalStateException("Retry input differs from the original resolved input");
+                throw new IllegalStateException("Retry attempt resolved input differs from the original resolved input: workflowRunId=" + workflowRunId + "; taskId=" + taskId + "; attemptId=" + attemptId);
             }
+
+            taskRun.incrementVersion();
+            taskAttempt.incrementVersion();
 
             return Optional.of(new TaskAttemptSnapshotResult(taskRun.getSnapshot(), taskAttempt.getSnapshot()));
         } finally {
@@ -622,7 +916,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public TaskRunSnapshot markAttemptSucceeded(String attemptId, Map<String, Object> output, Instant completionTime) {
+    public Optional<TaskRunSnapshot> tryMarkAttemptSucceeded(String attemptId, String workerId, Map<String, Object> output, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
         if (attemptId == null || attemptId.isBlank()) {
             throw new IllegalArgumentException("Attempt id cannot be null or blank");
         }
@@ -633,6 +927,14 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
         if (completionTime == null) {
             throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
         }
 
         lock.lock();
@@ -647,10 +949,20 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             String workflowRunId = taskAttempt.getWorkflowRunId();
             String taskId = taskAttempt.getTaskId();
 
-            TaskAttemptStatus taskAttemptStatus = taskAttempt.getTaskAttemptStatus();
+            if (taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
 
-            if (taskAttemptStatus != TaskAttemptStatus.RUNNING) {
-                throw new IllegalStateException("Cannot change attempt '" + attemptId + "' of task '" + taskId + "' in workflow run '" + workflowRunId + "' from " + taskAttemptStatus + " to SUCCEEDED");
+            if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getWorkerId().equals(workerId))) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getLeaseExpirationTime().isAfter(clock.instant()))) {
+                return Optional.empty();
             }
 
             MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
@@ -665,6 +977,12 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' SUCCEEDED because task '" + taskId + "' in workflow run '" + workflowRunId + "' has status " + taskRunStatus);
             }
 
+            long taskRunVersion = taskRun.getVersion();
+
+            if (taskRunVersion != expectedTaskRunVersion) {
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' SUCCEEDED because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
+            }
+
             Map<String, Object> immutableOutput = ImmutableValues.deepImmutableCopyMap(output);
 
             taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.SUCCEEDED);
@@ -675,6 +993,15 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskAttempt.incrementVersion();
 
             taskRun.setTaskRunStatus(TaskRunStatus.SUCCEEDED);
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            taskIdsPendingSuccessorProcessing.add(taskId);
 
             taskRun.setOutput(immutableOutput);
             taskRun.setLastFailure(null);
@@ -682,14 +1009,572 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskRun.setCompletionTime(completionTime);
             taskRun.incrementVersion();
 
-            return taskRun.getSnapshot();
+            return Optional.of(taskRun.getSnapshot());
         } finally {
             lock.unlock();
         }
     }
 
     @Override
-    public TaskRunSnapshot markAttemptWaitingForRetry(String attemptId, TaskFailure taskFailure, Instant completionTime, Instant nextAttemptTime) {
+    public Optional<TaskRunSnapshot> findNextPendingSuccessorProcessing(String workflowRunId) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        lock.lock();
+
+        try {
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            if (taskIdsPendingSuccessorProcessing.isEmpty()) {
+                return Optional.empty();
+            }
+
+            String taskId = taskIdsPendingSuccessorProcessing.iterator().next();
+
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            SuccessorProcessingStatus successorProcessingStatus = taskRun.getSuccessorProcessingStatus();
+
+            if (successorProcessingStatus != SuccessorProcessingStatus.PENDING) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' has successor processing status " + successorProcessingStatus + " even though it is in the PENDING successor processing index");
+            }
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryClaimSuccessorProcessing(String workflowRunId, String taskId, String schedulerId, Instant claimTime, Instant leaseExpirationTime, long expectedVersion) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (claimTime == null) {
+            throw new IllegalArgumentException("Claim time cannot be null");
+        }
+
+        if (leaseExpirationTime == null) {
+            throw new IllegalArgumentException("Lease expiration time cannot be null");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            if (!(leaseExpirationTime.isAfter(claimTime))) {
+                throw new IllegalArgumentException("Successor processing lease expiration time must be after the claim time: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PENDING) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getSchedulerId() != null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PENDING successor processing is already claimed by a scheduler");
+            }
+
+            if (taskRun.getSuccessorProcessingLeaseExpirationTime() != null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PENDING successor processing already has a lease expiration time");
+            }
+
+            if (!(taskRun.getTaskRunStatus().isTerminal())) {
+                throw new IllegalStateException("Task successor processing status is PENDING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PROCESSING);
+            taskRun.setSchedulerId(schedulerId);
+            taskRun.setSuccessorProcessingLeaseExpirationTime(leaseExpirationTime);
+            taskRun.incrementVersion();
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            boolean removed = taskIdsPendingSuccessorProcessing.remove(taskId);
+
+            if (!(removed)) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' has successor processing status PENDING but it is not in the pending successor processing index");
+            }
+
+            PriorityQueue<SuccessorProcessingLeaseExpirationEntry> successorProcessingLeaseExpirationEntries = successorProcessingLeaseExpirationEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (successorProcessingLeaseExpirationEntries == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' has no successor processing lease expiration priority queue associated with it");
+            }
+
+            successorProcessingLeaseExpirationEntries.add(new SuccessorProcessingLeaseExpirationEntry(leaseExpirationTime, workflowRunId, taskId, taskRun.getVersion()));
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryCompleteSuccessorProcessing(String workflowRunId, String taskId, long expectedVersion) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PROCESSING) {
+                return Optional.empty();
+            }
+
+            if (!(taskRun.getTaskRunStatus().isTerminal())) {
+                throw new IllegalStateException("Task successor processing status is PROCESSING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            String schedulerId = taskRun.getSchedulerId();
+
+            if (schedulerId == null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing does not have a scheduler id associated with it");
+            }
+
+            if (taskRun.getSuccessorProcessingLeaseExpirationTime() == null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing has a null lease expiration time");
+            }
+
+            if (!(taskRun.getSuccessorProcessingLeaseExpirationTime().isAfter(clock.instant()))) {
+                return Optional.empty();
+            }
+
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.COMPLETED);
+            taskRun.setSchedulerId(null);
+            taskRun.setSuccessorProcessingLeaseExpirationTime(null);
+            taskRun.incrementVersion();
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryReleaseSuccessorProcessing(String workflowRunId, String taskId, String schedulerId, long expectedVersion) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PROCESSING) {
+                return Optional.empty();
+            }
+
+            if (!(taskRun.getTaskRunStatus().isTerminal())) {
+                throw new IllegalStateException("Task successor processing status is PROCESSING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            String currentSchedulerId = taskRun.getSchedulerId();
+
+            if (currentSchedulerId == null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing does not have a scheduler id associated with it");
+            }
+
+            if (!(currentSchedulerId.equals(schedulerId))) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getSuccessorProcessingLeaseExpirationTime() == null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing has a null lease expiration time");
+            }
+
+            if (!(taskRun.getSuccessorProcessingLeaseExpirationTime().isAfter(clock.instant()))) {
+                return Optional.empty();
+            }
+
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+            taskRun.setSchedulerId(null);
+            taskRun.setSuccessorProcessingLeaseExpirationTime(null);
+            taskRun.incrementVersion();
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            boolean added = taskIdsPendingSuccessorProcessing.add(taskId);
+
+            if (!(added)) {
+                throw new IllegalStateException("Tried to recover task '" + taskId + "' in workflow run '" + workflowRunId + "' with successor processing status PROCESSING, but it already existed in the pending successor processing index");
+            }
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryRecoverSuccessorProcessing(String workflowRunId, String taskId, long expectedVersion) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PROCESSING) {
+                return Optional.empty();
+            }
+
+            if (!(taskRun.getTaskRunStatus().isTerminal())) {
+                throw new IllegalStateException("Task successor processing status is PROCESSING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            String schedulerId = taskRun.getSchedulerId();
+
+            if (schedulerId == null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing does not have a scheduler id associated with it");
+            }
+
+            if (taskRun.getSuccessorProcessingLeaseExpirationTime() == null) {
+                throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing has a null lease expiration time");
+            }
+
+            if (!(taskRun.getSuccessorProcessingLeaseExpirationTime().isAfter(clock.instant()))) {
+                return Optional.empty();
+            }
+
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+            taskRun.setSchedulerId(null);
+            taskRun.setSuccessorProcessingLeaseExpirationTime(null);
+            taskRun.incrementVersion();
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            boolean added = taskIdsPendingSuccessorProcessing.add(taskId);
+
+            if (!(added)) {
+                throw new IllegalStateException("Tried to recover task '" + taskId + "' in workflow run '" + workflowRunId + "' with successor processing status PROCESSING, but it already existed in the pending successor processing index");
+            }
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> findNextExpiredSuccessorProcessing(String workflowRunId) {
+        lock.lock();
+
+        try {
+            PriorityQueue<SuccessorProcessingLeaseExpirationEntry> successorProcessingLeaseExpirationEntries = successorProcessingLeaseExpirationEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (successorProcessingLeaseExpirationEntries == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' has no successor processing lease expiration priority queue associated with it");
+            }
+
+            if (successorProcessingLeaseExpirationEntries.isEmpty()) {
+                return Optional.empty();
+            }
+
+            Instant currentTime = clock.instant();
+
+            while (!(successorProcessingLeaseExpirationEntries.isEmpty())) {
+                SuccessorProcessingLeaseExpirationEntry entry = successorProcessingLeaseExpirationEntries.peek();
+
+                String taskId = entry.getTaskId();
+
+                MutableTaskRun taskRun = taskRuns.get( new TaskRunKey(entry.getWorkflowRunId(), entry.getTaskId()));
+
+                if (taskRun == null) {
+                    throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+                }
+
+                if (taskRun.getVersion() != entry.getTaskVersion()
+                        || taskRun.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PROCESSING
+                        || !(taskRun.getSuccessorProcessingLeaseExpirationTime().equals(entry.getLeaseExpirationTime()))) {
+                    successorProcessingLeaseExpirationEntries.poll();
+
+                    continue;
+                }
+
+                if (entry.getLeaseExpirationTime().isAfter(currentTime)) {
+                    return Optional.empty();
+                }
+
+                return Optional.of(taskRun.getSnapshot());
+            }
+
+            return Optional.empty();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkAttemptWaitingForRetry(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, Instant nextAttemptTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
+        }
+
+        if (taskFailure == null) {
+            throw new IllegalArgumentException("Task failure cannot be null");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (nextAttemptTime == null) {
+            throw new IllegalArgumentException("Next attempt time cannot be null");
+        }
+
+        if (nextAttemptTime.isBefore(completionTime)) {
+            throw new IllegalArgumentException("Next attempt time cannot be before the current attempt's completion time");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
+
+            if (taskAttempt == null) {
+                throw new IllegalStateException("Mutable task attempt cannot be null");
+            }
+
+            String workflowRunId = taskAttempt.getWorkflowRunId();
+            String taskId = taskAttempt.getTaskId();
+
+            if (taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getWorkerId().equals(workerId))) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getLeaseExpirationTime().isAfter(clock.instant()))) {
+                return Optional.empty();
+            }
+
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.RUNNING) {
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED for retry because task '" + taskId + "' in workflow run '" + workflowRunId + "' has status " + taskRunStatus);
+            }
+
+            long taskRunVersion = taskRun.getVersion();
+
+            if (taskRunVersion != expectedTaskRunVersion) {
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED for retry *because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
+            }
+
+            taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);
+
+            taskAttempt.setTaskFailure(taskFailure);
+            taskAttempt.setOutput(null);
+            taskAttempt.setCompletionTime(completionTime);
+            taskAttempt.setLeaseExpirationTime(null);
+            taskAttempt.incrementVersion();
+
+            taskRun.setTaskRunStatus(TaskRunStatus.RETRY_WAIT);
+
+            taskRun.setLastFailure(taskFailure);
+            taskRun.setNextAttemptTime(nextAttemptTime);
+            taskRun.setOutput(null);
+            taskRun.incrementVersion();
+
+            PriorityQueue<RetryWaitEntry> retryWaitEntries = retryWaitEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (retryWaitEntries == null) {
+                throw new IllegalStateException("Workflow run has no retry wait entry priority queue associated with it: " + workflowRunId);
+            }
+
+            retryWaitEntries.add(new RetryWaitEntry(nextAttemptTime, workflowRunId, taskId, taskRun.getVersion()));
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkAttemptPermanentlyFailed(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        return tryCompleteAttemptFailure(attemptId, workerId, taskFailure, completionTime, TaskRunStatus.FAILED, expectedTaskRunVersion, expectedTaskAttemptVersion);
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkAttemptRequiresAttention(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        return tryCompleteAttemptFailure(attemptId, workerId, taskFailure, completionTime, TaskRunStatus.REQUIRES_ATTENTION, expectedTaskRunVersion, expectedTaskAttemptVersion);
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkTaskFailedBeforeAttempt(String workflowRunId, String taskId, TaskFailure taskFailure, Instant completionTime, long expectedVersion) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (taskFailure == null) {
+            throw new IllegalArgumentException("Task failure cannot be null");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getTaskRunStatus() != TaskRunStatus.READY) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            taskRun.setTaskRunStatus(TaskRunStatus.FAILED);
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            taskIdsPendingSuccessorProcessing.add(taskId);
+
+            taskRun.setLastFailure(taskFailure);
+            taskRun.setCompletionTime(completionTime);
+            taskRun.setNextAttemptTime(null);
+            taskRun.incrementVersion();
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskAttemptSnapshotResult> tryRecoverExpiredAttemptForRetry(String attemptId, TaskFailure taskFailure, Instant completionTime, Instant nextAttemptTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
         if (attemptId == null || attemptId.isBlank()) {
             throw new IllegalArgumentException("Attempt id cannot be null or blank");
         }
@@ -704,6 +1589,14 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
         if (nextAttemptTime == null) {
             throw new IllegalArgumentException("Next attempt time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
         }
 
         if (nextAttemptTime.isBefore(completionTime)) {
@@ -724,8 +1617,16 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             TaskAttemptStatus taskAttemptStatus = taskAttempt.getTaskAttemptStatus();
 
-            if (!(taskAttemptStatus == TaskAttemptStatus.RUNNING)) {
-                throw new IllegalStateException("Cannot change attempt '" + attemptId + "' of task '" + taskId + "' in workflow run '" + workflowRunId + "' from " + taskAttemptStatus + " to RETRY_WAIT");
+            if (taskAttemptStatus != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getLeaseExpirationTime().isAfter(clock.instant())) {
+                return Optional.empty();
             }
 
             MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
@@ -737,10 +1638,14 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
 
             if (taskRunStatus != TaskRunStatus.RUNNING) {
-                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' RETRY_WAIT because task '" + taskId + "' in workflow run '" + workflowRunId + "' has status " + taskRunStatus);
+                return Optional.empty();
             }
 
-            taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);
+            if (taskRun.getVersion() != expectedTaskRunVersion) {
+                return Optional.empty();
+            }
+
+            taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.ABANDONED);
 
             taskAttempt.setTaskFailure(taskFailure);
             taskAttempt.setOutput(null);
@@ -755,30 +1660,24 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskRun.setOutput(null);
             taskRun.incrementVersion();
 
-            return taskRun.getSnapshot();
+            PriorityQueue<RetryWaitEntry> retryWaitEntries = retryWaitEntriesByWorkflowRunId.get(workflowRunId);
+
+            if (retryWaitEntries == null) {
+                throw new IllegalStateException("Workflow run has no retry wait entry priority queue associated with it: " + workflowRunId);
+            }
+
+            retryWaitEntries.add(new RetryWaitEntry(nextAttemptTime, workflowRunId, taskId, taskRun.getVersion()));
+
+            return Optional.of(new TaskAttemptSnapshotResult(taskRun.getSnapshot(), taskAttempt.getSnapshot()));
         } finally {
             lock.unlock();
         }
     }
 
     @Override
-    public TaskRunSnapshot markAttemptPermanentlyFailed(String attemptId, TaskFailure taskFailure, Instant completionTime) {
-        return completeAttemptFailure(attemptId, taskFailure, completionTime, TaskRunStatus.FAILED);
-    }
-
-    @Override
-    public TaskRunSnapshot markAttemptRequiresAttention(String attemptId, TaskFailure taskFailure, Instant completionTime) {
-        return completeAttemptFailure(attemptId, taskFailure, completionTime, TaskRunStatus.REQUIRES_ATTENTION);
-    }
-
-    @Override
-    public TaskRunSnapshot markTaskFailedBeforeAttempt(String workflowRunId, String taskId, TaskFailure taskFailure, Instant completionTime) {
-        if (workflowRunId == null || workflowRunId.isBlank()) {
-            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
-        }
-
-        if (taskId == null || taskId.isBlank()) {
-            throw new IllegalArgumentException("Task id cannot be null or blank");
+    public Optional<TaskAttemptSnapshotResult> tryRecoverExpiredAttemptForPermanentFailure(String attemptId, TaskFailure taskFailure, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
         }
 
         if (taskFailure == null) {
@@ -789,9 +1688,40 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             throw new IllegalArgumentException("Completion time cannot be null");
         }
 
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
+        }
+
         lock.lock();
 
         try {
+            MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
+
+            if (taskAttempt == null) {
+                throw new IllegalStateException("Mutable task attempt cannot be null");
+            }
+
+            String workflowRunId = taskAttempt.getWorkflowRunId();
+            String taskId = taskAttempt.getTaskId();
+
+            TaskAttemptStatus taskAttemptStatus = taskAttempt.getTaskAttemptStatus();
+
+            if (taskAttemptStatus != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getLeaseExpirationTime().isAfter(clock.instant())) {
+                return Optional.empty();
+            }
+
             MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
 
             if (taskRun == null) {
@@ -800,18 +1730,40 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
 
-            if (taskRunStatus != TaskRunStatus.READY) {
-                throw new IllegalStateException("Cannot change task '" + taskId + "' in workflow run " + workflowRunId + " from " + taskRunStatus + " to before-attempt FAILED");
+            if (taskRunStatus != TaskRunStatus.RUNNING) {
+                return Optional.empty();
             }
 
+            if (taskRun.getVersion() != expectedTaskRunVersion) {
+                return Optional.empty();
+            }
+
+            taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.ABANDONED);
+
+            taskAttempt.setTaskFailure(taskFailure);
+            taskAttempt.setOutput(null);
+            taskAttempt.setCompletionTime(completionTime);
+            taskAttempt.setLeaseExpirationTime(null);
+            taskAttempt.incrementVersion();
+
             taskRun.setTaskRunStatus(TaskRunStatus.FAILED);
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            taskIdsPendingSuccessorProcessing.add(taskId);
 
             taskRun.setLastFailure(taskFailure);
-            taskRun.setCompletionTime(completionTime);
+            taskRun.setOutput(null);
             taskRun.setNextAttemptTime(null);
+            taskRun.setCompletionTime(completionTime);
             taskRun.incrementVersion();
 
-            return taskRun.getSnapshot();
+            return Optional.of(new TaskAttemptSnapshotResult(taskRun.getSnapshot(), taskAttempt.getSnapshot()));
         } finally {
             lock.unlock();
         }
@@ -859,12 +1811,357 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             }
 
             taskRun.setTaskRunStatus(TaskRunStatus.SKIPPED);
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            taskIdsPendingSuccessorProcessing.add(taskId);
 
             taskRun.setSkipReason(skipReason);
             taskRun.setCompletionTime(completionTime);
             taskRun.incrementVersion();
 
             return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkTaskCancelledBeforeAttempt(String workflowRunId, String taskId, String cancellationReason, Instant completionTime, long expectedVersion) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (taskId == null || taskId.isBlank()) {
+            throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (cancellationReason == null || cancellationReason.isBlank()) {
+            throw new IllegalArgumentException("Cancellation reason cannot be null or blank");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            Set<String> workflowReadyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
+
+            if (workflowReadyTaskIds == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' does not have a ready task ids set associated with it");
+            }
+
+            if (taskRun.getTaskRunStatus() == TaskRunStatus.READY) {
+                workflowReadyTaskIds.remove(taskId);
+            }
+
+            taskRun.setTaskRunStatus(TaskRunStatus.CANCELLED);
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            taskIdsPendingSuccessorProcessing.add(taskId);
+
+            taskRun.setCancellationReason(cancellationReason);
+            taskRun.setCompletionTime(completionTime);
+            taskRun.setNextAttemptTime(null);
+            taskRun.incrementVersion();
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkAttemptCancelled(String attemptId, String workerId, String cancellationReason, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
+        }
+
+        if (cancellationReason == null || cancellationReason.isBlank()) {
+            throw new IllegalArgumentException("Cancellation reason cannot be null or blank");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
+
+            if (taskAttempt == null) {
+                throw new IllegalStateException("Mutable task attempt cannot be null");
+            }
+
+            String workflowRunId = taskAttempt.getWorkflowRunId();
+            String taskId = taskAttempt.getTaskId();
+
+            if (taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getWorkerId().equals(workerId))) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getLeaseExpirationTime().isAfter(clock.instant()))) {
+                return Optional.empty();
+            }
+
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.RUNNING) {
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED for retry because task '" + taskId + "' in workflow run '" + workflowRunId + "' has status " + taskRunStatus);
+            }
+
+            long taskRunVersion = taskRun.getVersion();
+
+            if (taskRunVersion != expectedTaskRunVersion) {
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
+            }
+
+            taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);
+
+            taskAttempt.setCancellationReason(cancellationReason);
+            taskAttempt.setOutput(null);
+            taskAttempt.setCompletionTime(completionTime);
+            taskAttempt.setLeaseExpirationTime(null);
+            taskAttempt.incrementVersion();
+
+            taskRun.setTaskRunStatus(TaskRunStatus.CANCELLED);
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            taskIdsPendingSuccessorProcessing.add(taskId);
+
+            taskRun.setCancellationReason(cancellationReason);
+            taskRun.setOutput(null);
+            taskRun.setNextAttemptTime(null);
+            taskRun.setCompletionTime(completionTime);
+            taskRun.incrementVersion();
+
+            return Optional.of(taskRun.getSnapshot());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public Optional<TaskAttemptSnapshotResult> tryReleaseUndispatchedAttempt(String attemptId, String workerId, Instant completionTime, long expectedVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
+
+            if (taskAttempt == null) {
+                throw new IllegalStateException("Mutable task attempt cannot be null: " + attemptId);
+            }
+
+            if (taskAttempt.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            if (taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            if (!(workerId.equals(taskAttempt.getWorkerId()))) {
+                return Optional.empty();
+            }
+
+            String workflowRunId = taskAttempt.getWorkflowRunId();
+            String taskId = taskAttempt.getTaskId();
+
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+            }
+
+            if (taskRun.getTaskRunStatus() != TaskRunStatus.RUNNING) {
+                throw new IllegalStateException("Cannot release undispatched attempt '" + attemptId + "' because task '" + taskId + "' in workflow run '" + workflowRunId + "' is not RUNNING");
+            }
+
+            taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.ABANDONED);
+
+            taskAttempt.setCompletionTime(completionTime);
+            taskAttempt.setLeaseExpirationTime(null);
+            taskAttempt.setWorkerId(null);
+            taskAttempt.incrementVersion();
+
+            taskRun.setTaskRunStatus(TaskRunStatus.READY);
+            taskRun.incrementVersion();
+
+            Set<String> workflowReadyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
+
+            if (workflowReadyTaskIds == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' has no ready task ids set associated with is");
+            }
+
+            workflowReadyTaskIds.add(taskId);
+
+            return Optional.of(new TaskAttemptSnapshotResult(taskRun.getSnapshot(), taskAttempt.getSnapshot()));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public WorkflowCompletionResult tryCompleteWorkflowRun(String workflowRunId, Instant currentTime, long expectedVersion) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (currentTime == null) {
+            throw new IllegalArgumentException("Current time cannot be null");
+        }
+
+        if (expectedVersion < 0) {
+            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        }
+
+        lock.lock();
+
+        try {
+            MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+            if (workflowRun == null) {
+                throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
+            }
+
+            if (workflowRun.getVersion() != expectedVersion) {
+                return WorkflowCompletionResult.conflict();
+            }
+
+            if (workflowRun.getWorkflowRunStatus() != WorkflowRunStatus.RUNNING) {
+                return WorkflowCompletionResult.conflict();
+            }
+
+            Set<String> workflowTaskIds = taskIdsByWorkflowRunId.get(workflowRunId);
+
+            if (workflowTaskIds == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' does not have a task ids set associated with it");
+            }
+
+            boolean anyFailed = false;
+            boolean anyCancelled = false;
+
+            String cancellationReason = null;
+
+            for (String taskId : taskIdsByWorkflowRunId.get(workflowRunId)) {
+                MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+                if (taskRun == null) {
+                    throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+                }
+
+                TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
+
+                switch (taskRunStatus) {
+                    case PENDING, READY, RUNNING, RETRY_WAIT:
+                        return WorkflowCompletionResult.notReady(workflowRun.getSnapshot());
+                    case FAILED:
+                        anyFailed = true;
+                        break;
+                    case CANCELLED:
+                        anyCancelled = true;
+                        cancellationReason = taskRun.getCancellationReason();
+                        break;
+                    case SUCCEEDED, SKIPPED:
+                        break;
+                    default:
+                        throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' has unrecognized task run status: " + taskRunStatus);
+                }
+
+                SuccessorProcessingStatus successorProcessingStatus = taskRun.getSuccessorProcessingStatus();
+
+                if (successorProcessingStatus == SuccessorProcessingStatus.PENDING || successorProcessingStatus == SuccessorProcessingStatus.PROCESSING) {
+                    return WorkflowCompletionResult.notReady(workflowRun.getSnapshot());
+                }
+            }
+
+            WorkflowRunStatus terminalStatus;
+
+            if (anyFailed) {
+                terminalStatus = WorkflowRunStatus.FAILED;
+            } else if (anyCancelled) {
+                terminalStatus = WorkflowRunStatus.CANCELLED;
+            } else {
+                terminalStatus = WorkflowRunStatus.SUCCEEDED;
+            }
+
+            workflowRun.setWorkflowRunStatus(terminalStatus);
+            workflowRun.setCompletionTime(currentTime);
+            workflowRun.setCancellationReason(cancellationReason);
+            workflowRun.incrementVersion();
+
+            return WorkflowCompletionResult.completed(workflowRun.getSnapshot());
         } finally {
             lock.unlock();
         }
@@ -915,6 +2212,15 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 }
 
                 taskRun.setTaskRunStatus(TaskRunStatus.CANCELLED);
+                taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+                LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+                if (taskIdsPendingSuccessorProcessing == null) {
+                    throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+                }
+
+                taskIdsPendingSuccessorProcessing.add(taskId);
 
                 taskRun.setCancellationReason(cancellationReason);
                 taskRun.setCompletionTime(completionTime);
@@ -934,9 +2240,13 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         }
     }
 
-    private TaskRunSnapshot completeAttemptFailure(String attemptId, TaskFailure taskFailure, Instant completionTime, TaskRunStatus terminalTaskStatus) {
+    private Optional<TaskRunSnapshot> tryCompleteAttemptFailure(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, TaskRunStatus terminalTaskStatus, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
         if (attemptId == null || attemptId.isBlank()) {
             throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
         }
 
         if (taskFailure == null) {
@@ -945,6 +2255,14 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
         if (completionTime == null) {
             throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
         }
 
         if (terminalTaskStatus != TaskRunStatus.FAILED && terminalTaskStatus != TaskRunStatus.REQUIRES_ATTENTION) {
@@ -963,10 +2281,20 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             String workflowRunId = taskAttempt.getWorkflowRunId();
             String taskId = taskAttempt.getTaskId();
 
-            TaskAttemptStatus taskAttemptStatus = taskAttempt.getTaskAttemptStatus();
+            if (taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
 
-            if (taskAttemptStatus != TaskAttemptStatus.RUNNING) {
-                throw new IllegalStateException("Cannot change attempt '" + attemptId + "' of task '" + taskId + "' in workflow run '" + workflowRunId + "' from " + taskAttemptStatus + " to " + terminalTaskStatus);
+            if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getWorkerId().equals(workerId))) {
+                return Optional.empty();
+            }
+
+            if (!(taskAttempt.getLeaseExpirationTime().isAfter(clock.instant()))) {
+                return Optional.empty();
             }
 
             MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
@@ -978,7 +2306,13 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
 
             if (taskRunStatus != TaskRunStatus.RUNNING) {
-                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' " + terminalTaskStatus + " because task '" + taskId + "' in workflow run '" + workflowRunId + "' has status " + taskRunStatus);
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED for retry because task '" + taskId + "' in workflow run '" + workflowRunId + "' has status " + taskRunStatus);
+            }
+
+            long taskRunVersion = taskRun.getVersion();
+
+            if (taskRunVersion != expectedTaskRunVersion) {
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
             }
 
             taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);
@@ -990,13 +2324,23 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskAttempt.incrementVersion();
 
             taskRun.setTaskRunStatus(terminalTaskStatus);
+            taskRun.setSuccessorProcessingStatus(SuccessorProcessingStatus.PENDING);
+
+            LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
+
+            if (taskIdsPendingSuccessorProcessing == null) {
+                throw new IllegalStateException("Workflow run has no pending successor processing task id set associated with it: " + workflowRunId);
+            }
+
+            taskIdsPendingSuccessorProcessing.add(taskId);
+
             taskRun.setLastFailure(taskFailure);
             taskRun.setOutput(null);
             taskRun.setNextAttemptTime(null);
             taskRun.setCompletionTime(completionTime);
             taskRun.incrementVersion();
 
-            return taskRun.getSnapshot();
+            return Optional.of(taskRun.getSnapshot());
         } finally {
             lock.unlock();
         }
