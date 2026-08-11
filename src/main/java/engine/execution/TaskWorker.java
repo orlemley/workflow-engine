@@ -15,7 +15,6 @@ import engine.task.TaskType;
 import engine.task.TaskTypeRegistration;
 
 public class TaskWorker {
-    private final String workerId;
     private final ExecutionStateManager stateManager;
     private final WorkflowWakeUpService workflowWakeUpService;
     private final AttemptHeartbeatService attemptHeartbeatService;
@@ -26,11 +25,7 @@ public class TaskWorker {
     private final RetryDelayCalculator retryDelayCalculator;
     private final Clock clock;
 
-    public TaskWorker(String workerId, ExecutionStateManager stateManager, WorkflowWakeUpService workflowWakeUpService, AttemptHeartbeatService attemptHeartbeatService, TaskInputResolver inputResolver, ValueValidator valueValidator, TaskExecutor taskExecutor, TaskRegistry taskRegistry, RetryDelayCalculator retryDelayCalculator, Clock clock) {
-        if (workerId == null || workerId.isBlank()) {
-            throw new IllegalArgumentException("Worker id cannot be null or blank");
-        }
-
+    public TaskWorker(ExecutionStateManager stateManager, WorkflowWakeUpService workflowWakeUpService, AttemptHeartbeatService attemptHeartbeatService, TaskInputResolver inputResolver, ValueValidator valueValidator, TaskExecutor taskExecutor, TaskRegistry taskRegistry, RetryDelayCalculator retryDelayCalculator, Clock clock) {
         if (stateManager == null) {
             throw new IllegalArgumentException("Execution state manager cannot be null");
         }
@@ -67,7 +62,6 @@ public class TaskWorker {
             throw new IllegalArgumentException("Clock cannot be null");
         }
 
-        this.workerId = workerId;
         this.stateManager = stateManager;
         this.workflowWakeUpService = workflowWakeUpService;
         this.attemptHeartbeatService = attemptHeartbeatService;
@@ -94,10 +88,9 @@ public class TaskWorker {
         long claimedTaskAttemptVersion = claimedTaskAttempt.getVersion();
 
         String workflowRunId = claimedTaskRun.getWorkflowRunId();
-
         String taskId = claimedTaskRun.getTaskId();
-
         String attemptId = claimedTaskAttempt.getAttemptId();
+        String workerId = claimedTaskAttempt.getWorkerId();
 
         if (compiledTask == null) {
             TaskFailure missingCompiledTaskFailure = new TaskFailure(TaskFailureType.ENGINE, TaskFailurePhase.ENGINE_CONFIGURATION, Retryability.NON_RETRYABLE, "MISSING_COMPILED_TASK", "Compiled task input was null", null, null);
@@ -138,6 +131,7 @@ public class TaskWorker {
         String workflowRunId = claimedTaskRun.getWorkflowRunId();
         String taskId = claimedTaskRun.getTaskId();
         String attemptId = claimedTaskAttempt.getAttemptId();
+        String workerId = claimedTaskAttempt.getWorkerId();
 
         long claimedTaskRunVersion = claimedTaskRun.getVersion();
         long claimedTaskAttemptVersion = claimedTaskAttempt.getVersion();
