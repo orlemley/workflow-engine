@@ -106,9 +106,9 @@ public class TaskWorker {
             Map<String, Object> currentResolvedInput = claimedTaskRun.getResolvedInput();
             if (currentResolvedInput != null) {
                 resolvedInput = currentResolvedInput;
+            } else {
+                resolvedInput = inputResolver.resolve(compiledTask.getCompiledTaskInput(), workflowRunId);
             }
-
-            resolvedInput = inputResolver.resolve(compiledTask.getCompiledTaskInput());
         } catch (Exception exception) {
             TaskFailure inputResolutionFailure = new TaskFailure(TaskFailureType.ENGINE, TaskFailurePhase.INPUT_RESOLUTION, Retryability.NON_RETRYABLE, "INPUT_RESOLUTION_FAILURE", "Compiled input could not be resolved", exception.getClass().getName(), null);
 
@@ -197,6 +197,12 @@ public class TaskWorker {
 
             Duration retryDelay = retryDelayCalculator.calculate(retryPolicy, attemptNumber);
 
+            AttemptLeaseFinalResult executionFailureLeaseFinalResult = attemptLeaseController.stopAndGetFinalResult();
+
+            if (executionFailureLeaseFinalResult.isOwnershipLost()) {
+                return;
+            }
+
             if (attemptNumber < maxAttempts) {
                 Optional<TaskRunSnapshot> optionalMarkedRetryTaskRun = stateManager.tryMarkAttemptWaitingForRetry(attemptId, workerId, unclassifiedTaskExecutorFailure, failureTime, failureTime.plus(retryDelay), resolvedInputTaskRunVersion, attemptLeaseController.getLatestAttemptVersion());
 
@@ -252,8 +258,9 @@ public class TaskWorker {
                     break;
                 case NON_RETRYABLE:
                     stateManager.tryMarkAttemptPermanentlyFailed(attemptId, workerId, taskExecutionFailure, completionTime, resolvedInputTaskRunVersion, finalRenewalVersion);
+                    break;
                 default:
-                    stateManager.tryMarkAttemptPermanentlyFailed(attemptId, workerId, taskExecutionFailure, completionTime, resolvedInputTaskRunVersion, finalRenewalVersion);
+                    throw new IllegalStateException("Unrecognized retryability: " + retryability);
             }
         }
 

@@ -22,7 +22,7 @@ public class DefaultTaskFailureClassifier<I> implements TaskFailureClassifier<I>
         return new TaskFailure(
                 TaskFailureType.TASK,
                 TaskFailurePhase.TASK_EXECUTION,
-                Retryability.RETRYABLE,
+                Retryability.UNKNOWN,
                 "UNCLASSIFIED_TASK_ERROR",
                 errorMessage,
                 error.getClass().getName(),

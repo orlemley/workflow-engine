@@ -6,7 +6,7 @@ import java.util.concurrent.Semaphore;
 import engine.compilation.CompiledTask;
 import engine.state.TaskAttemptSnapshotResult;
 
-public class TaskDispatcher {
+public class TaskDispatcher implements AutoCloseable {
     private final ExecutorService executorService;
     private final TaskWorker taskWorker;
     private volatile WorkflowAdvanceDispatcher workflowAdvanceDispatcher;
@@ -52,6 +52,10 @@ public class TaskDispatcher {
         this.workflowAdvanceDispatcher = workflowAdvanceDispatcher;
     }
 
+    public void close() {
+        executorService.shutdown();
+    }
+
     private WorkflowAdvanceDispatcher getAdvanceRequester() {
         if (workflowAdvanceDispatcher == null) {
             throw new IllegalStateException("Advance requester has not been initialized");
@@ -64,7 +68,7 @@ public class TaskDispatcher {
         private boolean submitted;
         private boolean closed;
 
-        public void dispatch(CompiledTask compiledTask, TaskAttemptSnapshotResult claimedTask) {
+        public synchronized void dispatch(CompiledTask compiledTask, TaskAttemptSnapshotResult claimedTask) {
             if (workflowAdvanceDispatcher == null) {
                 throw new IllegalStateException("Workflow advance dispatcher has not been set");
             }
@@ -85,23 +89,29 @@ public class TaskDispatcher {
                 throw new IllegalStateException("Reservation was already used");
             }
 
-            executorService.submit(
-                    () -> {
-                        try {
-                            taskWorker.executeClaimedTask(compiledTask, claimedTask);
-                        } finally {
-                            workerCapacity.release();
+            try {
+                executorService.submit(
+                        () -> {
+                            try {
+                                taskWorker.executeClaimedTask(compiledTask, claimedTask);
+                            } finally {
+                                workerCapacity.release();
 
-                            workflowAdvanceDispatcher.requestAdvance(claimedTask.getTaskRunSnapshot().getWorkflowRunId());
+                                workflowAdvanceDispatcher.requestAdvance(claimedTask.getTaskRunSnapshot().getWorkflowRunId());
+                            }
                         }
-                    }
-            );
+                );
+            } catch (RuntimeException exception) {
+                workerCapacity.release();
+
+                workflowAdvanceDispatcher.requestAdvance(claimedTask.getTaskRunSnapshot().getWorkflowRunId());
+            }
 
             submitted = true;
         }
 
         @Override
-        public void close() {
+        public synchronized void close() {
             if (closed) {
                 return;
             }

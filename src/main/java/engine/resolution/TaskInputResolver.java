@@ -28,12 +28,16 @@ public class TaskInputResolver {
         this.taskOutputProvider = taskOutputProvider;
     }
 
-    public Map<String, Object> resolve(CompiledTaskInput taskInput) {
+    public Map<String, Object> resolve(CompiledTaskInput taskInput, String workflowRunId) {
         if (taskInput == null) {
             throw new IllegalArgumentException("Task input cannot be null");
         }
 
-        Object rawResolvedValue = resolveValue(taskInput.getInputRoot(), taskOutputProvider);
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        Object rawResolvedValue = resolveValue(taskInput.getInputRoot(), taskOutputProvider, workflowRunId);
 
         if (!(rawResolvedValue instanceof Map)) {
             throw new IllegalStateException("Compiled task input root did not resolve to a map");
@@ -58,7 +62,7 @@ public class TaskInputResolver {
         return Collections.unmodifiableMap(new LinkedHashMap<>(resolvedValue));
     }
 
-    private Object resolveValue(CompiledValue value, TaskOutputProvider taskOutputProvider) {
+    private Object resolveValue(CompiledValue value, TaskOutputProvider taskOutputProvider, String workflowRunId) {
         if (value instanceof LiteralValue) {
             LiteralValue literalValue = (LiteralValue) value;
             return literalValue.getValue();
@@ -68,7 +72,7 @@ public class TaskInputResolver {
 
             String referencedTaskId = outputReference.getTaskId();
 
-            Map<String, Object> outputMap = taskOutputProvider.getOutput(referencedTaskId);
+            Map<String, Object> outputMap = taskOutputProvider.getOutput(workflowRunId, referencedTaskId);
 
             String outputName = outputReference.getOutputName();
 
@@ -78,39 +82,39 @@ public class TaskInputResolver {
 
             return outputMap.get(outputReference.getOutputName());
         } else if (value instanceof TemplateValue) {
-            return resolveTemplate((TemplateValue) value, taskOutputProvider);
+            return resolveTemplate((TemplateValue) value, taskOutputProvider, workflowRunId);
         } else if (value instanceof ObjectValue) {
-            return resolveObject((ObjectValue) value, taskOutputProvider);
+            return resolveObject((ObjectValue) value, taskOutputProvider, workflowRunId);
         } else if (value instanceof ListValue) {
-            return resolveList((ListValue) value, taskOutputProvider);
+            return resolveList((ListValue) value, taskOutputProvider, workflowRunId);
         } else {
             throw new IllegalArgumentException("Compiled value was not a valid compiled value type");
         }
     }
 
-    private Map<String, Object> resolveObject(ObjectValue objectValue, TaskOutputProvider taskOutputProvider) {
+    private Map<String, Object> resolveObject(ObjectValue objectValue, TaskOutputProvider taskOutputProvider, String workflowRunId) {
         Map<String, Object> resolvedMap = new LinkedHashMap<>();
 
         for (Map.Entry<String, CompiledValue> entry : objectValue.getFields().entrySet()) {
-            resolvedMap.put(entry.getKey(), resolveValue(entry.getValue(), taskOutputProvider));
+            resolvedMap.put(entry.getKey(), resolveValue(entry.getValue(), taskOutputProvider, workflowRunId));
         }
 
         return Collections.unmodifiableMap(new LinkedHashMap<>(resolvedMap));
     }
 
-    private List<Object> resolveList(ListValue listValue, TaskOutputProvider taskOutputProvider) {
+    private List<Object> resolveList(ListValue listValue, TaskOutputProvider taskOutputProvider, String workflowRunId) {
         List<CompiledValue> listValues = listValue.getValues();
 
         List<Object> resolvedList = new ArrayList<>(listValues.size());
 
         for (CompiledValue element : listValues) {
-            resolvedList.add(resolveValue(element, taskOutputProvider));
+            resolvedList.add(resolveValue(element, taskOutputProvider, workflowRunId));
         }
 
         return List.copyOf(resolvedList);
     }
 
-    private String resolveTemplate(TemplateValue template, TaskOutputProvider taskOutputProvider) {
+    private String resolveTemplate(TemplateValue template, TaskOutputProvider taskOutputProvider, String workflowRunId) {
         StringBuilder resolvedTemplate = new StringBuilder();
 
         for (TemplatePart templatePart : template.getTemplateParts()) {
@@ -123,7 +127,7 @@ public class TaskInputResolver {
 
                 String referencedTaskId = outputReference.getTaskId();
 
-                Map<String, Object> outputMap = taskOutputProvider.getOutput(referencedTaskId);
+                Map<String, Object> outputMap = taskOutputProvider.getOutput(workflowRunId, referencedTaskId);
 
                 if (!(outputMap.containsKey(outputReference.getOutputName()))) {
                     throw new IllegalStateException("Task '" + referencedTaskId + "' does not contain output '" + outputReference.getOutputName() + "'");

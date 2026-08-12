@@ -47,7 +47,7 @@ public class TaskTypeRegistration<I, O> {
         }
 
         if (taskFailureClassifier == null) {
-            throw new IllegalArgumentException("Task failure classifier cannot be null")
+            throw new IllegalArgumentException("Task failure classifier cannot be null");
         }
 
         this.type = type;

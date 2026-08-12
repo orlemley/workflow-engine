@@ -1321,7 +1321,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing has a null lease expiration time");
             }
 
-            if (!(taskRun.getSuccessorProcessingLeaseExpirationTime().isAfter(clock.instant()))) {
+            if (taskRun.getSuccessorProcessingLeaseExpirationTime().isAfter(clock.instant())) {
                 return Optional.empty();
             }
 

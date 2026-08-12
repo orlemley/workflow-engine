@@ -10,16 +10,21 @@ import engine.state.TaskAttemptSnapshot;
 public class AttemptHeartbeatService implements AutoCloseable {
     private final ExecutionStateManager stateManager;
     private final ScheduledExecutorService schedulerService;
+    private final WorkflowWakeUpService workflowWakeUpService;
     private final Duration leaseDuration;
     private final Duration renewalInterval;
 
-    public AttemptHeartbeatService(ExecutionStateManager stateManager, ScheduledExecutorService schedulerService, Duration leaseDuration, Duration renewalInterval) {
+    public AttemptHeartbeatService(ExecutionStateManager stateManager, ScheduledExecutorService schedulerService, WorkflowWakeUpService workflowWakeUpService, Duration leaseDuration, Duration renewalInterval) {
         if (stateManager == null) {
             throw new IllegalArgumentException("Execution state manager cannot be null");
         }
 
         if (schedulerService == null) {
             throw new IllegalArgumentException("Scheduled executor service cannot be null");
+        }
+
+        if (workflowWakeUpService == null) {
+            throw new IllegalArgumentException("Workflow wake up service cannot be null");
         }
 
         if (leaseDuration == null) {
@@ -40,12 +45,13 @@ public class AttemptHeartbeatService implements AutoCloseable {
 
         this.stateManager = stateManager;
         this.schedulerService = schedulerService;
+        this.workflowWakeUpService = workflowWakeUpService;
         this.leaseDuration = leaseDuration;
         this.renewalInterval = renewalInterval;
     }
 
     public AttemptLeaseController start(TaskAttemptSnapshot taskAttemptSnapshot) {
-        AttemptLeaseController attemptLeaseController = new AttemptLeaseController(stateManager, taskAttemptSnapshot, leaseDuration);
+        AttemptLeaseController attemptLeaseController = new AttemptLeaseController(stateManager, workflowWakeUpService, taskAttemptSnapshot, leaseDuration);
 
         ScheduledFuture<?> future = schedulerService.scheduleWithFixedDelay(
                 attemptLeaseController::renew,

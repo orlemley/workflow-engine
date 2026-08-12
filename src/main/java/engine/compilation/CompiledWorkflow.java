@@ -49,7 +49,7 @@ public class CompiledWorkflow {
 
         this.id = id;
         this.compiledTasks = Collections.unmodifiableMap(new LinkedHashMap<>(compiledTasks));
-        this.dependencies = dependencies;
+        this.dependencies = Collections.unmodifiableSet(new LinkedHashSet<>(dependencies));
         this.predecessors = immutableSetMapCopy(new LinkedHashMap<>(predecessors));
         this.successors = immutableSetMapCopy(new LinkedHashMap<>(successors));
         this.rootTaskIds = Collections.unmodifiableSet(new LinkedHashSet<>(rootTaskIds));
@@ -72,10 +72,10 @@ public class CompiledWorkflow {
                 throw new IllegalStateException("Predecessors/Successors map cannot contain a null task ids set");
             }
 
-            setMap.put(taskId, Collections.unmodifiableSet(relatedTaskIds));
+            copyMap.put(taskId, Collections.unmodifiableSet(new LinkedHashSet<>(relatedTaskIds)));
         }
 
-        return Collections.unmodifiableMap(setMap);
+        return Collections.unmodifiableMap(copyMap);
     }
 
     public String getId() {
