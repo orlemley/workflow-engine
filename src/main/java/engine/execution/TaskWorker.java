@@ -88,7 +88,6 @@ public class TaskWorker {
         long claimedTaskAttemptVersion = claimedTaskAttempt.getVersion();
 
         String workflowRunId = claimedTaskRun.getWorkflowRunId();
-        String taskId = claimedTaskRun.getTaskId();
         String attemptId = claimedTaskAttempt.getAttemptId();
         String workerId = claimedTaskAttempt.getWorkerId();
 

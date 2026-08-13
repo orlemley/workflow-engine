@@ -104,7 +104,10 @@ public class TaskDispatcher implements AutoCloseable {
             } catch (RuntimeException exception) {
                 workerCapacity.release();
 
-                workflowAdvanceDispatcher.requestAdvance(claimedTask.getTaskRunSnapshot().getWorkflowRunId());
+                submitted = false;
+                closed = true;
+
+                throw exception;
             }
 
             submitted = true;

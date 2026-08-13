@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit;
 import engine.state.ExecutionStateManager;
 import engine.state.TaskAttemptSnapshot;
 
-public class AttemptHeartbeatService implements AutoCloseable {
+public class AttemptHeartbeatService {
     private final ExecutionStateManager stateManager;
     private final ScheduledExecutorService schedulerService;
     private final WorkflowWakeUpService workflowWakeUpService;
@@ -63,10 +63,5 @@ public class AttemptHeartbeatService implements AutoCloseable {
         attemptLeaseController.setFuture(future);
 
         return attemptLeaseController;
-    }
-
-    @Override
-    public void close() {
-        schedulerService.shutdown();
     }
 }

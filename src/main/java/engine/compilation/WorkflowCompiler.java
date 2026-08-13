@@ -83,7 +83,7 @@ public class WorkflowCompiler {
         );
     }
 
-    private Map<String, TaskDefinition> validateDefinitions(Map<String, TaskDefinition> rawTaskDefinitions) {
+    Map<String, TaskDefinition> validateDefinitions(Map<String, TaskDefinition> rawTaskDefinitions) {
         Map<String, TaskDefinition> validatedTaskDefinitions = new LinkedHashMap<>();
 
         for (TaskDefinition rawTaskDefinition : rawTaskDefinitions.values()) {
@@ -223,7 +223,7 @@ public class WorkflowCompiler {
         return Set.copyOf(compiledDependencies);
     }
 
-    private Map<String, Map<String, Set<String>>> buildDependencySetMaps(Set<String> taskIds, Set<Dependency> dependencies) {
+    Map<String, Map<String, Set<String>>> buildDependencySetMaps(Set<String> taskIds, Set<Dependency> dependencies) {
         Map<String, Set<String>> predecessors = new LinkedHashMap<>();
         Map<String, Set<String>> successors = new LinkedHashMap<>();
 

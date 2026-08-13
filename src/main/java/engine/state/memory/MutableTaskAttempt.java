@@ -119,7 +119,7 @@ public class MutableTaskAttempt {
     }
 
     void setOutput(Map<String, Object> output) {
-        this.output = Collections.unmodifiableMap(new LinkedHashMap<>(output));
+        this.output = output == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(output));
     }
 
     void setTaskFailure(TaskFailure taskFailure) {

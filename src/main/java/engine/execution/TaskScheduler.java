@@ -110,13 +110,15 @@ public class TaskScheduler {
                 int attemptNumber = expiredAttemptSnapshot.getAttemptNumber();
 
                 Instant completionTime = clock.instant();
-
                 Duration retryDelay = retryDelayCalculator.calculate(retryPolicy, attemptNumber);
+                Instant nextAttemptTime = completionTime.plus(retryDelay);
 
                 Optional<TaskAttemptSnapshotResult> optionalAttemptRecoveryResult;
 
                 if (attemptNumber < retryPolicy.getMaxAttempts()) {
-                    optionalAttemptRecoveryResult = stateManager.tryRecoverExpiredAttemptForRetry(expiredAttemptId, attemptRecoveryFailure, completionTime, completionTime.plus(retryDelay), expiredAttemptTaskRunVersion, expiredAttemptVersion);
+                    optionalAttemptRecoveryResult = stateManager.tryRecoverExpiredAttemptForRetry(expiredAttemptId, attemptRecoveryFailure, completionTime, nextAttemptTime, expiredAttemptTaskRunVersion, expiredAttemptVersion);
+
+                    workflowWakeUpService.requestScheduledAdvance(workflowRunId, nextAttemptTime);
                 } else {
                     optionalAttemptRecoveryResult = stateManager.tryRecoverExpiredAttemptForPermanentFailure(expiredAttemptId, attemptRecoveryFailure, completionTime, expiredAttemptTaskRunVersion, expiredAttemptVersion);
                 }
@@ -133,7 +135,7 @@ public class TaskScheduler {
             if (optionalExpiredSuccessorProcessingResult.isPresent()) {
                 TaskRunSnapshot expiredSuccessorProcessingResult = optionalExpiredSuccessorProcessingResult.get();
 
-                Optional<TaskRunSnapshot> optionalSuccessorProcessingRecoveryResult = stateManager.tryRecoverSuccessorProcessing(expiredSuccessorProcessingResult.getWorkflowRunId(), expiredSuccessorProcessingResult.getTaskId(), expiredSuccessorProcessingResult.getVersion());
+                Optional<TaskRunSnapshot> optionalSuccessorProcessingRecoveryResult = stateManager.tryRecoverSuccessorProcessing(workflowRunId, expiredSuccessorProcessingResult.getTaskId(), expiredSuccessorProcessingResult.getVersion());
 
                 if (optionalSuccessorProcessingRecoveryResult.isPresent()) {
                     continue;

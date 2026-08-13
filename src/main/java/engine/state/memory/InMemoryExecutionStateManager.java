@@ -620,6 +620,14 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             taskRun.setTaskRunStatus(TaskRunStatus.RUNNING);
 
+            Set<String> workflowReadyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
+
+            if (workflowReadyTaskIds == null) {
+                throw new IllegalStateException("Workflow run '" + workflowRunId + "' has no ready task ids set associated with it");
+            }
+
+            workflowReadyTaskIds.remove(taskId);
+
             taskRun.setAttemptCount(attemptNumber);
 
             if (taskRun.getStartTime() == null) {
@@ -675,7 +683,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 return Optional.empty();
             }
 
-            if (taskAttempt.getLeaseExpirationTime().isBefore(clock.instant())) {
+            if (!(taskAttempt.getLeaseExpirationTime().isAfter(clock.instant()))) {
                 return Optional.empty();
             }
 

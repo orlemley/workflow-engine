@@ -56,7 +56,7 @@ public class TaskRunSnapshot {
         this.successorProcessingStatus = successorProcessingStatus;
         this.attemptCount = attemptCount;
         this.idempotencyKey = idempotencyKey;
-        this.resolvedInput = resolvedInput == null ? Map.of() : resolvedInput;
+        this.resolvedInput = resolvedInput;
         this.output = output == null ? Map.of() : output;
         this.lastFailure = lastFailure;
         this.schedulerId = schedulerId;
