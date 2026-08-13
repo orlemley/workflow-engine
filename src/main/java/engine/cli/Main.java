@@ -1,13 +1,19 @@
 package engine.cli;
 
 import java.nio.file.Path;
+import java.time.Clock;
+import java.util.Map;
+
+import engine.WorkflowEngine;
+import engine.WorkflowEngineBuilder;
 import engine.compilation.*;
 import engine.execution.*;
-import engine.graph.TopologicalSorter;
-import engine.resolution.TaskInputResolver;
+import engine.hash.CompiledWorkflowHasher;
 import engine.io.WorkflowJsonLoader;
-import engine.task.TaskRegistry;
-import engine.task.tasks.DefaultTaskRegistryCreator;
+import engine.state.ExecutionStateManager;
+import engine.state.TaskRunSnapshot;
+import engine.state.WorkflowRunSnapshot;
+import engine.state.memory.InMemoryExecutionStateManager;
 import engine.workflow.WorkflowDefinition;
 
 public class Main {
@@ -43,44 +49,41 @@ public class Main {
 
         WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
 
-        DefaultTaskRegistryCreator defaultTaskRegistryCreator = new DefaultTaskRegistryCreator();
-        TaskRegistry taskRegistry = defaultTaskRegistryCreator.createRegistry();
+        WorkflowEngineBuilder workflowEngineBuilder = new WorkflowEngineBuilder();
+        WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine();
 
-        TopologicalSorter sorter = new TopologicalSorter();
+        String workflowRunId = workflowEngine.submitWorkflow(workflowDefinition);
 
-        ReferenceCollector referenceCollector = new ReferenceCollector();
+        WorkflowRunSnapshot completedWorkflowRun = workflowEngine.awaitWorkflowCompletion(workflowRunId);
 
-        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, sorter, referenceCollector);
-        CompiledWorkflow compiledWorkflow = workflowCompiler.compile(workflowDefinition);
+        Map<String, TaskRunSnapshot> taskRuns = workflowEngine.getTaskRuns(workflowRunId);
 
-        TaskInputResolver taskInputResolver = new TaskInputResolver();
+        String workflowId = workflowDefinition.getId();
 
-        TaskExecutor taskExecutor = new TaskExecutor(new ValueValidator());
+        System.out.println("Workflow: " + workflowId);
+        System.out.println("Workflow run: " + workflowRunId);
 
-        WorkflowExecutor workflowExecutor = new WorkflowExecutor(taskRegistry, taskInputResolver, taskExecutor);
-        WorkflowExecutionResult workflowExecutionResult = workflowExecutor.execute(compiledWorkflow);
+        for (Map.Entry<String, TaskRunSnapshot> entry : taskRuns.entrySet()) {
+            String taskId = entry.getKey();
+            TaskRunSnapshot taskRun = entry.getValue();
 
-        for (TaskExecutionResult taskExecutionResult : workflowExecutionResult.getTaskExecutionResults().values()) {
-            System.out.println(taskExecutionResult.getTaskId() + " -> " + taskExecutionResult.getStatus());
-
-            if (taskExecutionResult.getMessage() != null) {
-                System.out.println("  message: " + taskExecutionResult.getMessage());
-            }
-
-            if (taskExecutionResult.getOutput() != null) {
-                System.out.println("  output: " + taskExecutionResult.getOutput());
-            }
-
-            System.out.println("  attempts: " + taskExecutionResult.getAttemptCount());
+            System.out.println(taskId + " -> " + taskRun.getTaskRunStatus());
+            System.out.println(taskRun.getOutput());
         }
 
-        WorkflowStatus workflowStatus = workflowExecutionResult.getWorkflowStatus();
+        System.out.println("Workflow - " + workflowId + " -> " + completedWorkflowRun.getWorkflowRunStatus());
 
-        System.out.println("\nWorkflow Status: " + compiledWorkflow.getId() + " -> " + workflowStatus);
+        workflowEngine.close();
 
-        if (workflowStatus == WorkflowStatus.FAILED || workflowStatus == WorkflowStatus.CANCELLED) {
-            System.exit(1);
-        }
+        Thread.getAllStackTraces().forEach((thread, stackTrace) -> {
+            if (!thread.isDaemon()) {
+                System.out.println("\nTHREAD: " + thread.getName());
+
+                for (StackTraceElement element : stackTrace) {
+                    System.out.println("    at " + element);
+                }
+            }
+        });
     }
 
     private static void validateWorkflow(Path workflowPath) throws Exception {
@@ -88,14 +91,13 @@ public class Main {
 
         WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
 
-        DefaultTaskRegistryCreator defaultTaskRegistryCreator = new DefaultTaskRegistryCreator();
-        TaskRegistry taskRegistry = defaultTaskRegistryCreator.createRegistry();
+        WorkflowEngineBuilder workflowEngineBuilder = new WorkflowEngineBuilder();
+        WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine();
 
-        TopologicalSorter sorter = new TopologicalSorter();
+        workflowEngine.compile(workflowDefinition);
 
-        ReferenceCollector referenceCollector = new ReferenceCollector();
+        System.out.println("Workflow '" + workflowDefinition.getId() + "' was able to be successfully compiled");
 
-        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, sorter, referenceCollector);
-        workflowCompiler.compile(workflowDefinition);
+        workflowEngine.close();
     }
 }
