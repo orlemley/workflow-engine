@@ -48,6 +48,8 @@ class WorkflowCompilerTest {
         assertEquals("workflow-1", compiledWorkflow.getId());
         assertEquals(Set.of("task-1", "task-2"), compiledWorkflow.getCompiledTasks().keySet());
 
+        assertEquals(Set.of(new Dependency("task-1", "task-2")), compiledWorkflow.getDependencies());
+
         assertEquals(Set.of(), predecessors.get("task-1"));
         assertEquals(Set.of("task-1"), predecessors.get("task-2"));
 
@@ -70,9 +72,9 @@ class WorkflowCompilerTest {
 
         List<String> topologicalOrder = compiledWorkflow.getTopologicalOrder();
 
+        assertEquals(Set.of(new Dependency("task-1", "task-2")), compiledWorkflow.getDependencies());
         assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-2"));
         assertEquals(Set.of("task-2"), compiledWorkflow.getSuccessors().get("task-1"));
-
         assertEquals(Set.of("task-1"), compiledWorkflow.getRootTaskIds());
 
         assertTrue(topologicalOrder.indexOf("task-1") < topologicalOrder.indexOf("task-2"));
@@ -84,13 +86,16 @@ class WorkflowCompilerTest {
 
         workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "input 1"));
         workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "{{task-1.exampleOutput}}"));
+        workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-3", "input 3"));
 
-        workflow.addDependency("task-1", "task-2");
+        workflow.addDependency("task-1", "task-3");
 
         CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
 
+        assertEquals(Set.of(new Dependency("task-1", "task-2"), new Dependency("task-1", "task-3")), compiledWorkflow.getDependencies());
         assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-2"));
-        assertEquals(Set.of("task-2"), compiledWorkflow.getSuccessors().get("task-1"));
+        assertEquals(Set.of("task-2", "task-3"), compiledWorkflow.getSuccessors().get("task-1"));
+        assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-3"));
     }
 
     @Test

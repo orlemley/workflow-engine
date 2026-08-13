@@ -26,7 +26,7 @@ class ReadFileTaskTest {
         Path path = tempDir.resolve("file.txt");
         Files.writeString(path, "example text");
 
-        TaskAttemptResult<ReadFileTaskOutput> result = new ReadFileTaskAttemptExecutor().execute(new ReadFileTaskInput(path), new TaskExecutionContext("task-1", 1));
+        TaskAttemptResult<ReadFileTaskOutput> result = new ReadFileTaskAttemptExecutor().execute(new ReadFileTaskInput(path), new TaskExecutionContext("workflow-run-1", "task-1", "attempt-1", 1, "workflow-run-1:task-1"));
 
         assertTrue(result.isSuccess());
         assertEquals(path, result.getOutput().getPath());
@@ -38,7 +38,7 @@ class ReadFileTaskTest {
     void failsForMissingFile() {
         Path path = tempDir.resolve("file.txt");
 
-        TaskAttemptResult<ReadFileTaskOutput> result = new ReadFileTaskAttemptExecutor().execute(new ReadFileTaskInput(path), new TaskExecutionContext("task-id", 1));
+        TaskAttemptResult<ReadFileTaskOutput> result = new ReadFileTaskAttemptExecutor().execute(new ReadFileTaskInput(path), new TaskExecutionContext("workflow-run-1", "task-1", "attempt-1", 1, "workflow-run-1:task-1"));
 
         assertFalse(result.isSuccess());
         assertNotNull(result.getError());

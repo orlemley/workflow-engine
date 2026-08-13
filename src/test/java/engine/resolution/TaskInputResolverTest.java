@@ -1,10 +1,13 @@
 package engine.resolution;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import engine.execution.TaskExecutionResult;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
 import engine.compilation.CompiledTaskInput;
 import engine.compilation.OutputReference;
 import engine.compilation.value.LiteralValue;
@@ -14,19 +17,20 @@ import engine.compilation.value.ListValue;
 import engine.compilation.value.TemplateValue;
 import engine.compilation.value.StringTemplatePart;
 import engine.compilation.value.OutputReferenceTemplatePart;
-import engine.state.WorkflowState;
-import engine.support.TestHelpers;
 
 class TaskInputResolverTest {
-    private final TaskInputResolver resolver = new TaskInputResolver();
+    private TaskOutputProvider taskOutputProvider;
+    private TaskInputResolver resolver;
+
+    @BeforeEach
+    void setUp() {
+        taskOutputProvider = mock(TaskOutputProvider.class);
+        resolver = new TaskInputResolver(taskOutputProvider);
+    }
 
     @Test
     void resolvesNestedLiteralsReferencesAndLists() {
-        WorkflowState workflowState = TestHelpers.createTestWorkflowState();
-
-        workflowState.markReady("task-1");
-        workflowState.markRunning("task-1");
-        workflowState.markFinalState(TaskExecutionResult.success("task-1", Map.of("text", "example text", "number", 3), 1));
+        when(taskOutputProvider.getOutput("workflow-run-1", "task-1")).thenReturn(Map.of("text", "example text", "number", 3));
 
         CompiledTaskInput input = new CompiledTaskInput(
                 new ObjectValue(
@@ -46,7 +50,7 @@ class TaskInputResolverTest {
                 )
         );
 
-        Map<String, Object> resolved = resolver.resolve(input, workflowState);
+        Map<String, Object> resolved = resolver.resolve(input, "workflow-run-1");
 
         assertEquals("example text", resolved.get("text"));
         assertEquals(List.of("literal", 3), ((Map<?, ?>) resolved.get("nestedMap")).get("valuesList"));
@@ -55,11 +59,7 @@ class TaskInputResolverTest {
 
     @Test
     void resolvesTemplateUsingLiteralTextAndOutput() {
-        WorkflowState workflowState = TestHelpers.createTestWorkflowState();
-
-        workflowState.markReady("task-1");
-        workflowState.markRunning("task-1");
-        workflowState.markFinalState(TaskExecutionResult.success("task-1", Map.of("text", "example text"), 1));
+        when(taskOutputProvider.getOutput("workflow-run-1", "task-1")).thenReturn(Map.of("text", "example text"));
 
         CompiledTaskInput input = new CompiledTaskInput(
                 new ObjectValue(
@@ -72,17 +72,13 @@ class TaskInputResolverTest {
                 ))
         )));
 
-        Map<String, Object> resolved = resolver.resolve(input, workflowState);
+        Map<String, Object> resolved = resolver.resolve(input, "workflow-run-1");
         assertEquals("string before example text string after", resolved.get("templateValue"));
     }
 
     @Test
     void rejectsReferenceToTaskThatDidNotSucceed() {
-        WorkflowState workflowState = TestHelpers.createTestWorkflowState();
-
-        workflowState.markReady("task-1");
-        workflowState.markRunning("task-1");
-        workflowState.markFinalState(TaskExecutionResult.failure("task-1", 1, new RuntimeException("failed")));
+        when(taskOutputProvider.getOutput("workflow-run-1", "task-1")).thenThrow(new IllegalStateException("Referenced task did not succeed: task-1"));
 
         CompiledTaskInput input = new CompiledTaskInput(
                 new ObjectValue(
@@ -92,15 +88,63 @@ class TaskInputResolverTest {
                 )
         );
 
-        assertThrows(IllegalStateException.class, () -> resolver.resolve(input, workflowState));
+        assertThrows(IllegalStateException.class, () -> resolver.resolve(input, "workflow-run-1"));
     }
 
     @Test
-    void rejectsNullArguments() {
-        WorkflowState workflowState = TestHelpers.createTestWorkflowState();
+    void rejectsMissingReferencedOutputField() {
+        when(taskOutputProvider.getOutput("workflow-run-1", "task-1")).thenReturn(Map.of("text", "example text"));
+
+        CompiledTaskInput input = new CompiledTaskInput(
+                new ObjectValue(
+                        Map.of(
+                                "text",
+                                new OutputReferenceValue(
+                                        new OutputReference(
+                                                "task-1",
+                                                "unknown output name"
+                                        )
+                                )
+                        )
+                )
+        );
+
+        assertThrows(IllegalStateException.class, () -> resolver.resolve(input, "workflow-run-1"));
+    }
+
+    @Test
+    void rejectsNullOutputInsideTemplate() {
+        Map<String, Object> output = new HashMap<>();
+        output.put("text", null);
+
+        when(taskOutputProvider.getOutput("workflow-run-1", "task-1")).thenReturn(output);
+
+        CompiledTaskInput input = new CompiledTaskInput(
+                new ObjectValue(
+                        Map.of(
+                                "templateValue", new TemplateValue(
+                                        List.of(
+                                                new StringTemplatePart("string before "),
+                                                new OutputReferenceTemplatePart(new OutputReference("task-1", "text")),
+                                                new StringTemplatePart(" string after")
+                                        ))
+                        )));
+
+        assertThrows(IllegalStateException.class, () -> resolver.resolve(input, "workflow-run-1"));
+    }
+
+    @Test
+    void rejectsNullOutputProvider() {
+        assertThrows(IllegalArgumentException.class, () -> new TaskInputResolver(null));
+    }
+
+    @Test
+    void rejectsNullAndBlankArguments() {
+        String workflowRunId = "workflow-run-1";
         CompiledTaskInput input = new CompiledTaskInput(new ObjectValue(Map.of()));
 
-        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(null, workflowState));
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(null, workflowRunId));
         assertThrows(IllegalArgumentException.class, () -> resolver.resolve(input, null));
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(input, " "));
     }
 }
