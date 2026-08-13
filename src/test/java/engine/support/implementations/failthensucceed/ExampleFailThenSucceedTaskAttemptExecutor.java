@@ -9,7 +9,7 @@ public class ExampleFailThenSucceedTaskAttemptExecutor implements TaskAttemptExe
     public TaskAttemptResult<ExampleFailThenSucceedTaskOutput> execute(ExampleFailThenSucceedTaskInput input, TaskExecutionContext context) {
         int failuresBeforeSuccess = input.getFailuresBeforeSuccess();
 
-        int attempt = context.getAttempt();
+        int attempt = context.getAttemptNumber();
 
         if (attempt <= failuresBeforeSuccess) {
             return TaskAttemptResult.failure(new ExampleFailThenSucceedTaskException("Failed on attempt " + attempt + "; Would succeed on attempt " + (failuresBeforeSuccess + 1)));

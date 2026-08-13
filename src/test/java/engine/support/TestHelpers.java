@@ -2,14 +2,16 @@ package engine.support;
 
 import engine.compilation.*;
 import engine.compilation.value.*;
+import engine.execution.DefaultTaskFailureClassifier;
+import engine.execution.TaskAttemptResult;
 import engine.policy.RetryPolicy;
-import engine.state.WorkflowState;
 import engine.support.implementations.basic.*;
 import engine.support.implementations.failthensucceed.*;
 import engine.task.TaskRegistry;
 import engine.task.TaskRegistryBuilder;
 import engine.task.TaskType;
 import engine.task.TaskTypeRegistration;
+import engine.workflow.Dependency;
 import engine.workflow.TaskDefinition;
 
 import java.util.List;
@@ -25,7 +27,8 @@ public final class TestHelpers {
                 new ExampleTaskInputCompiler(ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
                 new ExampleTaskInputMapper(),
                 new ExampleTaskOutputMapper(),
-                new ExampleTaskAttemptExecutor()
+                new ExampleTaskAttemptExecutor(),
+                new DefaultTaskFailureClassifier<>()
         );
     }
 
@@ -37,7 +40,8 @@ public final class TestHelpers {
                 new ExampleFailThenSucceedTaskInputCompiler(ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true), "failuresBeforeSuccess", IntegerSchema.open(true)), true), new ValueCompiler()),
                 new ExampleFailThenSucceedTaskInputMapper(),
                 new ExampleFailThenSucceedTaskOutputMapper(),
-                new ExampleFailThenSucceedTaskAttemptExecutor()
+                new ExampleFailThenSucceedTaskAttemptExecutor(),
+                new DefaultTaskFailureClassifier<>()
         );
     }
 
@@ -49,7 +53,8 @@ public final class TestHelpers {
                 new ExampleTaskInputCompiler(ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
                 new ExampleTaskInputMapper(),
                 new ExampleTaskOutputMapper(),
-                new ExampleTaskAttemptExecutor()
+                new ExampleTaskAttemptExecutor(),
+                new DefaultTaskFailureClassifier<>()
         );
     }
 
@@ -60,6 +65,7 @@ public final class TestHelpers {
         return new CompiledWorkflow(
                 "workflow",
                 Map.of("task-1", task1, "task-2", task2),
+                Set.of(new Dependency("task-1", "task-2")),
                 Map.of(
                         "task-1", Set.of(),
                         "task-2", Set.of("task-1")
@@ -68,6 +74,7 @@ public final class TestHelpers {
                         "task-1", Set.of("task-2"),
                         "task-2", Set.of()
                 ),
+                Set.of("task-1"),
                 List.of("task-1", "task-2")
         );
     }
@@ -121,16 +128,6 @@ public final class TestHelpers {
         );
     }
 
-    public static WorkflowState createTestWorkflowState() {
-        TaskType type = new TaskType("test", 1);
-        CompiledTask task1 = new CompiledTask("task-1", type, new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
-        CompiledTask task2 = new CompiledTask("task-2", type, new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
-        CompiledWorkflow workflow = new CompiledWorkflow("workflow-1", Map.of("task-1", task1, "task-2", task2),
-                Map.of("task-1", Set.of(), "task-2", Set.of()),
-                Map.of("task-1", Set.of(), "task-2", Set.of()), List.of("task-1", "task-2"));
-        return new WorkflowState(workflow);
-    }
-
     public static TaskCompilationContext createTestTaskCompilationContext(String currentTaskId, List<String> otherTaskIds) {
         TaskType type = new TaskType("test", 1);
 
@@ -150,5 +147,22 @@ public final class TestHelpers {
         }
 
         return new TaskCompilationContext(currentTaskId, definitions, registry);
+    }
+
+    public TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput> createRecordingTaskRegistration(List<String> executionOrder) {
+        return new TaskTypeRegistration<>(
+                new TaskType("recording-task", 1),
+                ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true),
+                ObjectSchema.restricted(Map.of("exampleOutput", StringSchema.open(true)), true),
+                new ExampleTaskInputCompiler(ObjectSchema.restricted(Map.of("exampleInput", StringSchema.open(true)), true), new ValueCompiler()),
+                new ExampleTaskInputMapper(),
+                new ExampleTaskOutputMapper(),
+                (input, context) -> {
+                    executionOrder.add(context.getTaskId());
+
+                    return TaskAttemptResult.success(new ExampleTaskOutput(input.getExampleInput() + " executed"));
+                },
+                new DefaultTaskFailureClassifier<>()
+        );
     }
 }
