@@ -1,19 +1,22 @@
 # Workflow Engine
 
-A small Java workflowDefinition engine that loads workflowDefinition definitions from JSON, validates task dependencies, compiles an execution plan, and runs tasks in dependency order.
+A Java workflow orchestration engine that loads workflow definitions from JSON, compiles their dependency graph, and executes tasks asynchronously.
 
-The project supports:
+The engine supports task dependencies, parallel execution, retries, task attempts, leases, and recovery of expired attempts.
 
-- Task definitions loaded from JSON
-- Validation of workflow inputs, outputs, and dependencies
-- Separate JSON, Definition, Compilation, and Execution stages
-- Topological sorting
-- Built-in task types
-- Graph-aware workflow execution
-- Retry policies
-- Tasks utilizing previous tasks' outputs
-- Workflow execution results
-- A simple command-line interface
+The project demonstrates:
+
+- Workflow definitions loaded from JSON
+- Workflow compilation and dependency validation
+- Dependency-aware task scheduling
+- Parallel execution of independent tasks
+- Task outputs referenced by downstream tasks
+- Retry policies and delayed retries
+- Task attempts and attempt history
+- Attempt leases and recovery of expired attempts
+- Heartbeat service that renews attempt leases
+- Workflow and task execution state
+- A simple command line interface
 
 ---
 
@@ -24,9 +27,12 @@ src/
     main/
         java/
             engine/
+                WorkflowEngine.java
+                WorkflowEngineBuilder.java
+                WorkflowEngineCloseables.java
                 cli/
                     Main.java
-                workflowDefinition/
+                workflow/
                     TaskDefinition.java
                     Dependency.java
                     WorkflowDefinition.java
@@ -41,6 +47,9 @@ src/
                 policy/
                     RetryPolicy.java
                     RetryStrategy.java
+                    RetryDelayCalculator.java
+                    TaskLeasePolicy.java
+                    FixedDurationTaskLeasePolicy.java
                 io/
                     WorkflowJsonLoader.java
                     TaskTypeJson.java
@@ -49,12 +58,37 @@ src/
                     DependencyJson.java
                     WorkflowJson.java
                 state/
-                    TaskState.java
-                    WorkflowState.java
+                    ExecutionStateManager.java
+                    CompiledWorkflowSnapshot.java
+                    WorkflowRunSnapshot.java
+                    TaskRunSnapshot.java
+                    TaskAttemptSnapsht.java
+                    TaskAttemptSnapshotResult.java
+                    WorkflowRunStatus.java
+                    TaskRunStatus.java
+                    TaskAttemptStatus.java
+                    ExpiredAttemptResult.java
+                    TaskClaimRequest.java
+                    WorkflowHashKey.java
+                    memory/
+                        InMemoryExecutionStateManager.java
+                        StoredCompiledWorkflow.java
+                        MutableWorkflowRun.java
+                        MutableTaskRun.java
+                        MutableTaskAttempt.java
+                        TaskRunKey.java
+                        RetryWaitEntry.java
+                        AttemptLeaseExpirationEntry.java
+                        SuccessorProcessingLeaseExpirationEntry.java
                 resolution/
                     TaskInputResolver.java
-                validation/
-                    WorkflowValidator.java
+                    TaskOutputProvider.java
+                hash/
+                    CompiledWorkflowHasher
+                    HashWriter
+                    HashFormat
+                values/
+                    ImmutableValues.java
                 graph/
                     TopologicalSorter.java
                 compilation/
@@ -62,6 +96,7 @@ src/
                     CompiledWorkflow.java
                     WorkflowCompilationException.java
                     TaskInputCompiler.java
+                    DefaultTaskInputCompiler.java
                     TaskCompilationContext.java
                     CompiledTask.java
                     CompiledTaskInput.java
@@ -87,8 +122,13 @@ src/
                         StringTemplatePart
                         OutputReferenceTemplatePart
                 execution/
-                    WorkflowExecutor.java
-                    WorkflowExecutionResult.java
+                    TaskScheduler.java
+                    TaskDispatcher.java
+                    TaskWorker.java
+                    AttemptHeartbeatService.java
+                    WorkflowWakeUpService.java
+                    WorkflowAdvanceDispatcher.java
+                    AttemptLeaseController.java
                     WorkflowStatus.java
                     WorkflowExecutionException.java
                     TaskExecutor.java
@@ -101,11 +141,26 @@ src/
                     TaskStatus.java
                     ValueValidator.java
                     WorkflowStatus.java
+                    TaskFailureClassifier.java
+                    DefaultTaskFailureClassifier.java
+                    TaskFailure.java
+                    TaskFailurePhase.java
+                    TaskFailureType.java
+                    AttemptLeaseFinalResult.java
+                    DependencyEvalutation.java
+                    DependencyDecision.java
+                    Retryability.java
+                    TaskAttemptExecutionResult.java
+                    SuccessTaskAttemptExecutionResult.java
+                    FailureTaskAttemptExecutionResult.java
+                    TransitionsAttemptResult.java
+                    WorkflowCompletionResult.java
     test/
         engine/
             compilation/
             execution/
             graph/
+            policy/
             resolution/
             state/
             task/
@@ -121,8 +176,30 @@ src/
 
 ## Dependencies
 
- - jackson
+ - Jackson
  - JUnit
+ - Mockito
+
+---
+
+## Workflow Model
+
+## Execution Model
+
+A workflow is compiled into a dependency graph and then scheduled for execution.
+
+Each task has a task run, which may contain one or more task attempts.
+
+A task attempt can:
+
+- succeed
+- fail
+- be retried
+- expire its lease and be recovered
+
+Independent tasks can execute concurrently.
+
+Retryable failures place a task into a retry wait state until its next eligible attempt.
 
 ---
 
@@ -131,8 +208,8 @@ src/
 ### 1. Clone the repository
 
 ```bash
-git clone <https://github.com/orlemley/workflowDefinition-engine>
-cd workflowDefinition-engine
+git clone <https://github.com/orlemley/workflow-engine>
+cd workflow-engine
 ```
 
 ### 2. Build the project
@@ -143,17 +220,17 @@ This project uses Maven. From the project root, run:
 mvn clean package
 ```
 
-### 3. Run a workflowDefinition
+### 3. Run a workflow
 
-To validate and run a workflowDefinition:
+To validate and run a workflow:
 
 ```bash
-java -jar target/workflowDefinition-engine.jar --run <your-workflowDefinition-path>.json
+java -jar target/workflow-engine.jar --run <your-workflow-path>.json
 ```
 
-To validate a workflowDefinition without running it:
+To validate a workflow without running it:
 ```bash
-java -jar target/workflowDefinition-engine.jar --validate <your-workflowDefinition-path>.json
+java -jar target/workflow-engine.jar --validate <your-workflow-path>.json
 ```
 
 ---
@@ -171,7 +248,7 @@ java -jar target/workflowDefinition-engine.jar --validate <your-workflowDefiniti
         "version": 1
       },
       "config": {
-        "message": "Starting workflowDefinition"
+        "message": "Starting workflow"
       }
     },
     {
@@ -194,7 +271,7 @@ java -jar target/workflowDefinition-engine.jar --validate <your-workflowDefiniti
     {
       "id": "task-3",
       "type": {
-        "name": ""print.message",
+        "name": "print.message",
         "version": 1
       },
       "config": {
@@ -261,14 +338,19 @@ Required config:
 
 ## Retry Policies
 
-Tasks can include an optional retryPolicy.
+## Retry Policies
 
-If no retry policy is provided, the task defaults to no retries.
+Tasks can optionally define a retry policy.
 
 Supported strategies:
- - none
- - fixed-delay
- - exponential-backoff
+
+- `none`
+- `fixed-delay`
+- `exponential-backoff`
+
+Retryable failures create a new task attempt after the configured delay, up to the maximum number of attempts.
+
+Example:
 
 Example:
 
@@ -279,6 +361,14 @@ Example:
   "initialDelayMs": 1000
 }
 ```
+
+---
+
+## Attempt Recovery
+
+Task attempts are assigned a lease while running.
+
+A heartbeat service is supposed to keep these leases alive as long as a worker is running, but if an attempt's lease expires before it completes, the engine can recover the attempt and create a new attempt according to the task's retry policy.
 
 ---
 
@@ -307,16 +397,29 @@ mvn test
 
 ## Current Status
 
-This is an early-stage workflowDefinition engine project. It currently focuses on the core execution model and JSON-based workflowDefinition loading.
+This is an early-stage workflow engine project focused on demonstrating the core concepts of a workflow orchestration engine.
+
+Version 0.4 includes:
+
+- Dependency-aware scheduling
+- Parallel task execution
+- Task retries
+- Task attempt history
+- Attempt leases and recovery
+- Workflow/task execution state
+- JSON workflow loading
+- CLI execution
+
+The biggest limitation right now is that everything happens in-memory.
+
+The next major improvement will involve persisting important data about the states of workflows in a database.
 
 Planned improvements may include:
 
+ - Database persistence and workflow resumability
  - More built-in task types
- - Better CLI
+ - Web/desktop interface
  - Better visualization/logging of outputs
  - Conditional tasks
- - Parallel execution
- - Workflow persistence and resumability
- - Drag-and-drop workflowDefinition editor
+ - Drag-and-drop workflow editor
  - Ability to create and use task plugins
- - Web layer
