@@ -1,0 +1,242 @@
+package engine;
+
+import engine.compilation.CompiledWorkflow;
+import engine.compilation.WorkflowCompiler;
+import engine.execution.AttemptHeartbeatService;
+import engine.execution.TaskDispatcher;
+import engine.execution.WorkflowAdvanceDispatcher;
+import engine.state.CompiledWorkflowSnapshot;
+import engine.state.ExecutionStateManager;
+import engine.state.WorkflowRunSnapshot;
+import engine.workflow.WorkflowDefinition;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
+import java.util.concurrent.ScheduledExecutorService;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class WorkflowEngineTest {
+    private WorkflowCompiler workflowCompiler;
+    private ExecutionStateManager stateManager;
+    private WorkflowAdvanceDispatcher workflowAdvanceDispatcher;
+    private TaskDispatcher taskDispatcher;
+    private AttemptHeartbeatService attemptHeartbeatService;
+    private ScheduledExecutorService scheduledExecutorService;
+    private WorkflowEngine workflowEngine;
+
+    @BeforeEach
+    void setUp() {
+        workflowCompiler = mock(WorkflowCompiler.class);
+        stateManager = mock(ExecutionStateManager.class);
+        workflowAdvanceDispatcher = mock(WorkflowAdvanceDispatcher.class);
+        taskDispatcher = mock(TaskDispatcher.class);
+        attemptHeartbeatService = mock(AttemptHeartbeatService.class);
+        scheduledExecutorService = mock(ScheduledExecutorService.class);
+        WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutorService);
+        workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, closeables);
+    }
+
+    @Test
+    void compileUsesWorkflowCompiler() {
+        WorkflowDefinition workflowDefinition = mock(WorkflowDefinition.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        when(workflowCompiler.compile(workflowDefinition)).thenReturn(compiledWorkflow);
+
+        CompiledWorkflow resultCompiledWorkflow = workflowEngine.compile(workflowDefinition);
+
+        assertSame(compiledWorkflow, resultCompiledWorkflow);
+
+        verify(workflowCompiler).compile(workflowDefinition);
+    }
+
+    @Test
+    void submitWorkflowCompilesWorkflowDefinition() {
+        WorkflowDefinition workflowDefinition = mock(WorkflowDefinition.class);
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = mock(CompiledWorkflowSnapshot.class);
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(workflowCompiler.compile(workflowDefinition)).thenReturn(compiledWorkflow);
+        when(compiledWorkflow.getId()).thenReturn("workflow-1");
+        when(stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
+        when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+
+        workflowEngine.submitWorkflow(workflowDefinition);
+
+        verify(workflowCompiler).compile(workflowDefinition);
+        verify(stateManager).storeCompiledWorkflow("workflow-1", compiledWorkflow);
+    }
+
+    @Test
+    void submitCompiledWorkflowStoresCompiledWorkflow() {
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = mock(CompiledWorkflowSnapshot.class);
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(compiledWorkflow.getId()).thenReturn("workflow-1");
+        when(stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
+        when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+
+        workflowEngine.submitCompiledWorkflow(compiledWorkflow);
+
+        verify(stateManager).storeCompiledWorkflow("workflow-1", compiledWorkflow);
+    }
+
+    @Test
+    void submitCompiledWorkflowCreatesWorkflowRun() {
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = mock(CompiledWorkflowSnapshot.class);
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(compiledWorkflow.getId()).thenReturn("workflow-1");
+        when(stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
+        when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+
+        String workflowRunId = workflowEngine.submitCompiledWorkflow(compiledWorkflow);
+
+        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1");
+    }
+
+    @Test
+    void submitCompiledWorkflowRequestsInitialAdvance() {
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = mock(CompiledWorkflowSnapshot.class);
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(compiledWorkflow.getId()).thenReturn("workflow-1");
+        when(stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
+        when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+
+        String workflowRunId = workflowEngine.submitCompiledWorkflow(compiledWorkflow);
+
+        verify(workflowAdvanceDispatcher).requestAdvance(workflowRunId);
+    }
+
+    @Test
+    void submitCompiledWorkflowUsesSameWorkflowRunIdForCreationAndAdvance() {
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = mock(CompiledWorkflowSnapshot.class);
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(compiledWorkflow.getId()).thenReturn("workflow-1");
+        when(stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
+        when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+
+        String workflowRunId = workflowEngine.submitCompiledWorkflow(compiledWorkflow);
+
+        assertNotNull(workflowRunId);
+        assertFalse(workflowRunId.isBlank());
+
+        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1");
+        verify(workflowAdvanceDispatcher).requestAdvance(workflowRunId);
+    }
+
+    @Test
+    void submitCompiledWorkflowDoesNotCompileWorkflow() {
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = mock(CompiledWorkflowSnapshot.class);
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(compiledWorkflow.getId()).thenReturn("workflow-1");
+        when(stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
+        when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+
+        workflowEngine.submitCompiledWorkflow(compiledWorkflow);
+
+        verifyNoInteractions(workflowCompiler);
+    }
+
+    @Test
+    void getRunReturnsWorkflowRun() {
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(stateManager.getWorkflowRun("workflow-run-1")).thenReturn(workflowRun);
+
+        WorkflowRunSnapshot workflowEngineRun = workflowEngine.getRun("workflow-run-1");
+
+        assertSame(workflowRun, workflowEngineRun);
+
+        verify(stateManager).getWorkflowRun("workflow-run-1");
+    }
+
+    @Test
+    void doesNotRequestAdvanceWhenWorkflowRunCannotBeCreated() {
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = mock(CompiledWorkflowSnapshot.class);
+
+        when(compiledWorkflow.getId()).thenReturn("workflow-1");
+        when(stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
+        when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.empty());
+
+        assertThrows(IllegalStateException.class, () -> workflowEngine.submitCompiledWorkflow(compiledWorkflow));
+
+        verifyNoInteractions(workflowAdvanceDispatcher);
+    }
+
+    @Test
+    void submitStoredCompiledWorkflowCreatesRun() {
+        WorkflowRunSnapshot createdWorkflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(createdWorkflowRun));
+
+        String workflowRunId = workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1");
+
+        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1");
+    }
+
+    @Test
+    void submitStoredCompiledWorkflowRequestsInitialAdvance() {
+        WorkflowRunSnapshot createdWorkflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(createdWorkflowRun));
+
+        String workflowRunId = workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1");
+
+        verify(workflowAdvanceDispatcher).requestAdvance(workflowRunId);
+    }
+
+    @Test
+    void submitStoredCompiledWorkflowFailsWhenRunCannotBeCreated() {
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.empty());
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1"));
+
+        assertEquals("Failed to create workflow run", exception.getMessage());
+
+        verifyNoInteractions(workflowAdvanceDispatcher);
+    }
+
+    @Test
+    void submitStoredCompiledWorkflowDoesNotStoreOrCompileWorkflow() {
+        WorkflowRunSnapshot createdWorkflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(createdWorkflowRun));
+
+        workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1");
+
+        verifyNoInteractions(workflowCompiler);
+        verify(stateManager, never()).storeCompiledWorkflow(anyString(), any(CompiledWorkflow.class));
+    }
+
+    @Test
+    void closeClosesCloseables() {
+        workflowEngine.close();
+
+        verify(workflowAdvanceDispatcher).close();
+        verify(taskDispatcher).close();
+        verify(scheduledExecutorService).shutdownNow();
+    }
+}
