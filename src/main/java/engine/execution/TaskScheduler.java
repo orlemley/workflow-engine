@@ -185,29 +185,33 @@ public class TaskScheduler {
 
                         String workerId = UUID.randomUUID().toString();
 
-                        Optional<TaskAttemptSnapshotResult> optionalClaimTaskResult = stateManager.tryClaimTask(new TaskClaimRequest(workflowRunId, taskRun.getTaskId(), currentTime, workerId, attemptLeasePolicy.getInitialExpirationTime(currentTime), taskRun.getVersion()));
+                        try {
+                            Optional<TaskAttemptSnapshotResult> optionalClaimTaskResult = stateManager.tryClaimTask(new TaskClaimRequest(workflowRunId, taskRun.getTaskId(), currentTime, workerId, attemptLeasePolicy.getInitialExpirationTime(currentTime), taskRun.getVersion()));
 
-                        if (optionalClaimTaskResult.isPresent()) {
-                            TaskAttemptSnapshotResult claimTaskResult = optionalClaimTaskResult.get();
+                            if (optionalClaimTaskResult.isPresent()) {
+                                TaskAttemptSnapshotResult claimTaskResult = optionalClaimTaskResult.get();
 
-                            TaskRunSnapshot claimedTaskRun = claimTaskResult.getTaskRunSnapshot();
-                            TaskAttemptSnapshot claimedTaskAttempt = claimTaskResult.getTaskAttemptSnapshot();
+                                TaskRunSnapshot claimedTaskRun = claimTaskResult.getTaskRunSnapshot();
+                                TaskAttemptSnapshot claimedTaskAttempt = claimTaskResult.getTaskAttemptSnapshot();
 
-                            workflowWakeUpService.requestScheduledAdvance(workflowRunId, claimedTaskAttempt.getLeaseExpirationTime());
+                                workflowWakeUpService.requestScheduledAdvance(workflowRunId, claimedTaskAttempt.getLeaseExpirationTime());
 
-                            CompiledTask compiledTask = compiledWorkflow.getCompiledTasks().get(claimedTaskRun.getTaskId());
+                                CompiledTask compiledTask = compiledWorkflow.getCompiledTasks().get(claimedTaskRun.getTaskId());
 
-                            try {
-                                reservation.dispatch(compiledTask, claimTaskResult);
-                            } catch (RejectedExecutionException exception) {
-                                stateManager.tryReleaseUndispatchedAttempt(claimedTaskAttempt.getAttemptId(), claimedTaskAttempt.getWorkerId(), currentTime, claimedTaskAttempt.getVersion());
+                                try {
+                                    reservation.dispatch(compiledTask, claimTaskResult);
+                                } catch (RejectedExecutionException exception) {
+                                    stateManager.tryReleaseUndispatchedAttempt(claimedTaskAttempt.getAttemptId(), claimedTaskAttempt.getWorkerId(), currentTime, claimedTaskAttempt.getVersion());
+
+                                    continue;
+                                }
 
                                 continue;
+                            } else {
+                                continue;
                             }
-
-                            continue;
-                        } else {
-                            continue;
+                        } finally {
+                            reservation.close();
                         }
                     }
                 }
