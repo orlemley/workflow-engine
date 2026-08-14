@@ -74,16 +74,6 @@ public class Main {
         System.out.println("Workflow - " + workflowId + " -> " + completedWorkflowRun.getWorkflowRunStatus());
 
         workflowEngine.close();
-
-        Thread.getAllStackTraces().forEach((thread, stackTrace) -> {
-            if (!thread.isDaemon()) {
-                System.out.println("\nTHREAD: " + thread.getName());
-
-                for (StackTraceElement element : stackTrace) {
-                    System.out.println("    at " + element);
-                }
-            }
-        });
     }
 
     private static void validateWorkflow(Path workflowPath) throws Exception {
