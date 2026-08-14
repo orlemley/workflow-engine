@@ -61,7 +61,7 @@ public class AttemptLeaseController {
         this.future = future;
     }
 
-    void renew() {
+    synchronized void renew() {
         long expectedVersion;
 
         synchronized (this) {
