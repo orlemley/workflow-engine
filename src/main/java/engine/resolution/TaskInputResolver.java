@@ -111,7 +111,8 @@ public class TaskInputResolver {
             resolvedList.add(resolveValue(element, taskOutputProvider, workflowRunId));
         }
 
-        return List.copyOf(resolvedList);
+        // Do not use List.copyOf(resolvedList) because it does not allow null arguments, but resolvedList could have intentionally null elements
+        return Collections.unmodifiableList(new ArrayList<>(resolvedList));
     }
 
     private String resolveTemplate(TemplateValue template, TaskOutputProvider taskOutputProvider, String workflowRunId) {

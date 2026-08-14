@@ -2117,6 +2117,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 throw new IllegalStateException("Workflow run '" + workflowRunId + "' does not have a task ids set associated with it");
             }
 
+            boolean anyRquiresAttention = false;
             boolean anyFailed = false;
             boolean anyCancelled = false;
 
@@ -2134,6 +2135,9 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 switch (taskRunStatus) {
                     case PENDING, READY, RUNNING, RETRY_WAIT:
                         return WorkflowCompletionResult.notReady(workflowRun.getSnapshot());
+                    case REQUIRES_ATTENTION:
+                        anyRquiresAttention = true;
+                        break;
                     case FAILED:
                         anyFailed = true;
                         break;
@@ -2156,7 +2160,9 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             WorkflowRunStatus terminalStatus;
 
-            if (anyFailed) {
+            if (anyRquiresAttention) {
+                terminalStatus = WorkflowRunStatus.REQUIRES_ATTENTION;
+            } else if (anyFailed) {
                 terminalStatus = WorkflowRunStatus.FAILED;
             } else if (anyCancelled) {
                 terminalStatus = WorkflowRunStatus.CANCELLED;

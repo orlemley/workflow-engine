@@ -173,6 +173,7 @@ public class ValueCompiler {
                     throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + " contains a number value not in the set of allowed values");
                 }
             }
+        } else if (rawValue instanceof Boolean && valueSchema instanceof BooleanSchema) {
         } else if (valueSchema instanceof AnySchema) {
             AnySchema anySchema = (AnySchema) valueSchema;
 
