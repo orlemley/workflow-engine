@@ -427,6 +427,12 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         lock.lock();
 
         try {
+            MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+            if (workflowRun == null) {
+                throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
+            }
+
             LinkedHashSet<String> readyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
 
             if (readyTaskIds == null) {
@@ -726,6 +732,14 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         lock.lock();
 
         try {
+            MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+            if (workflowRun == null) {
+                throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
+            }
+
+            String compiledWorkflowId = workflowRun.getCompiledWorkflowId();
+
             Instant now = clock.instant();
 
             PriorityQueue<AttemptLeaseExpirationEntry> attemptLeaseExpirationEntries = attemptLeaseExpirationEntriesByWorkflowRunId.get(workflowRunId);
@@ -774,14 +788,6 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 if (taskRunStatus != TaskRunStatus.RUNNING) {
                     throw new IllegalStateException("Cannot recover expired attempt because its task '" + taskId + "' in workflow '" + workflowRunId + "' is not RUNNING");
                 }
-
-                MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
-
-                if (workflowRun == null) {
-                    throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
-                }
-
-                String compiledWorkflowId = workflowRun.getCompiledWorkflowId();
 
                 return Optional.of(new ExpiredAttemptResult(compiledWorkflowId, taskRun.getSnapshot(), taskAttempt.getSnapshot()));
             }
@@ -1032,6 +1038,12 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         lock.lock();
 
         try {
+            MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+            if (workflowRun == null) {
+                throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
+            }
+
             LinkedHashSet<String> taskIdsPendingSuccessorProcessing = taskIdsPendingSuccessorProcessingByWorkflowRunId.get(workflowRunId);
 
             if (taskIdsPendingSuccessorProcessing == null) {
@@ -1357,6 +1369,12 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         lock.lock();
 
         try {
+            MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+            if (workflowRun == null) {
+                throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
+            }
+
             PriorityQueue<SuccessorProcessingLeaseExpirationEntry> successorProcessingLeaseExpirationEntries = successorProcessingLeaseExpirationEntriesByWorkflowRunId.get(workflowRunId);
 
             if (successorProcessingLeaseExpirationEntries == null) {
