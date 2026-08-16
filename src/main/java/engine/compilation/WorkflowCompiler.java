@@ -17,7 +17,6 @@ import engine.workflow.WorkflowDefinition;
 import engine.workflow.TaskDefinition;
 
 public class WorkflowCompiler {
-
     private final TaskRegistry taskRegistry;
     private final TopologicalSorter topologicalSorter;
     private final ReferenceCollector referenceCollector;

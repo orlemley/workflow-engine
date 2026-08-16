@@ -5,7 +5,6 @@ import java.util.Set;
 import engine.compilation.value.*;
 
 public class ReferenceCollector {
-
     public Set<OutputReference> collect(CompiledTaskInput input) {
         if (input == null) {
             throw new IllegalArgumentException("Compiled task input cannot be null");

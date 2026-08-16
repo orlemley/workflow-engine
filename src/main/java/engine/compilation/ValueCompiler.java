@@ -13,7 +13,6 @@ import engine.task.TaskTypeRegistration;
 
 public class ValueCompiler {
     private static final Pattern OUTPUT_REFERENCE_PATTERN = Pattern.compile("^\\{\\{\\s*([A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+)\\s*}}$");
-
     private static final Pattern TEMPLATE_REFERENCE_PATTERN = Pattern.compile("\\{\\{\\s*([A-Za-z0-9_-]+)\\.([A-Za-z0-9_-]+)\\s*}}");
 
     public CompiledValue compile(String inputPath, Object rawValue, ValueSchema valueSchema, TaskCompilationContext context) {
