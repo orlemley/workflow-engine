@@ -6,11 +6,11 @@ import engine.state.CompiledWorkflowSnapshot;
 import java.time.Instant;
 
 class StoredCompiledWorkflow {
-    final String compiledWorkflowId;
-    final String workflowId;
-    final String compiledWorkflowHash;
-    final CompiledWorkflow compiledWorkflow;
-    final Instant creationTime;
+    private final String compiledWorkflowId;
+    private final String workflowId;
+    private final String compiledWorkflowHash;
+    private final CompiledWorkflow compiledWorkflow;
+    private final Instant creationTime;
 
     StoredCompiledWorkflow(String compiledWorkflowId, String workflowId, String compiledWorkflowHash, CompiledWorkflow compiledWorkflow, Instant creationTime) {
         if (compiledWorkflowId == null || compiledWorkflowId.isBlank()) {

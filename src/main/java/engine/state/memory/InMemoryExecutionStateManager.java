@@ -157,9 +157,15 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             workflowRuns.put(workflowRunId, workflowRun);
 
+            String workflowId = storedCompiledWorkflow.getWorkflowId();
+
             LinkedHashSet<String> taskIds = new LinkedHashSet<>();
 
             for (String taskId : storedCompiledWorkflow.getCompiledWorkflow().getCompiledTasks().keySet()) {
+                if (taskId == null) {
+                    throw new IllegalStateException("Workflow '" + workflowId + "' cannot have a null task id");
+                }
+
                 TaskRunKey taskRunKey = new TaskRunKey(workflowRunId, taskId);
                 String idempotencyKey = workflowRunId + ":" + taskId;
 
@@ -487,6 +493,12 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             }
 
             while (!(retryWaitEntries.isEmpty())) {
+                MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+                if (workflowRun == null) {
+                    throw new IllegalStateException("Mutable workflow run cannot be null: " + workflowRunId);
+                }
+
                 RetryWaitEntry retryWaitEntry = retryWaitEntries.peek();
 
                 String taskId = retryWaitEntry.getTaskId();
@@ -825,31 +837,33 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
         lock.lock();
         try {
-            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
-
-            if (taskRun == null) {
-                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
-            }
-
             MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
 
             if (taskAttempt == null) {
                 throw new IllegalStateException("Mutable task attempt cannot be null: " + attemptId);
             }
 
-            if (taskRun.getVersion() != expectedTaskRunVersion) {
-                return Optional.empty();
+            MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+
+            if (taskRun == null) {
+                throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
             }
+
+
 
             if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
                 return Optional.empty();
             }
 
-            if (taskRun.getTaskRunStatus() != TaskRunStatus.RUNNING) {
+            if (taskRun.getVersion() != expectedTaskRunVersion) {
                 return Optional.empty();
             }
 
             if (taskAttempt.getTaskAttemptStatus() != TaskAttemptStatus.RUNNING) {
+                return Optional.empty();
+            }
+
+            if (taskRun.getTaskRunStatus() != TaskRunStatus.RUNNING) {
                 return Optional.empty();
             }
 
@@ -935,6 +949,10 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             throw new IllegalArgumentException("Attempt id cannot be null or blank");
         }
 
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
+        }
+
         if (output == null) {
             throw new IllegalArgumentException("Output cannot be null");
         }
@@ -994,7 +1012,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             long taskRunVersion = taskRun.getVersion();
 
             if (taskRunVersion != expectedTaskRunVersion) {
-                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' SUCCEEDED because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
+                return Optional.empty();
             }
 
             Map<String, Object> immutableOutput = ImmutableValues.deepImmutableCopyMap(output);
@@ -1889,6 +1907,12 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             }
 
             if (taskRun.getVersion() != expectedVersion) {
+                return Optional.empty();
+            }
+
+            TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.PENDING && taskRunStatus != TaskRunStatus.READY) {
                 return Optional.empty();
             }
 
