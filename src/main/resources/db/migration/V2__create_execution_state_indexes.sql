@@ -17,4 +17,4 @@ CREATE INDEX task_attempts_by_task_run_index
     ON task_attempts (workflow_run_id,task_id,attempt_number);
 
 CREATE INDEX task_attempts_lease_expiration_index
-    ON task_attempts (workflow_run_id, status, lease_expiration_time);
+    ON task_attempts (workflow_run_id, task_attempt_status, lease_expiration_time);
