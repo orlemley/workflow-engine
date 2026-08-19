@@ -100,7 +100,7 @@ public class CompiledValueJsonConverter {
             List<CompiledValue> values = new ArrayList<>();
 
             for (CompiledValueJson elementCompiledValueJson : listValueJson.values) {
-                CompiledValue elementCompiledValue = convertFromJson(elementCompiledValueJson)
+                CompiledValue elementCompiledValue = convertFromJson(elementCompiledValueJson);
 
                 values.add(elementCompiledValue);
             }

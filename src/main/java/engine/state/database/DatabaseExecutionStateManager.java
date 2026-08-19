@@ -15,7 +15,6 @@ import engine.state.database.json.*;
 import engine.state.database.json.value.CompiledValueJson;
 import engine.state.database.json.value.ObjectValueJson;
 import engine.task.TaskType;
-import engine.values.ImmutableValues;
 import engine.workflow.Dependency;
 
 import javax.sql.DataSource;
@@ -173,6 +172,41 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                     throw exception;
                 }
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
+    public CompiledWorkflowSnapshot getCompiledWorkflow(String compiledWorkflowId) {
+        if (compiledWorkflowId == null || compiledWorkflowId.isBlank()) {
+            throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
+        }
+
+        String sql = """
+                SELECT
+                    compiled_workflow_id,
+                    workflow_id,
+                    compiled_workflow_hash,
+                    compiled_workflow,
+                    creation_time
+                FROM compiled_workflows
+                WHERE compiled_workflow_id = ?
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, UUID.fromString(compiledWorkflowId));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
+                    return null;
+                }
+
+                return mapCompiledWorkflowSnapshot(resultSet);
             }
         } catch (SQLException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
@@ -1715,7 +1749,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     if (!(taskResultSet.next())) {
                         connection.rollback();
 
-                        throw new IllegalStateException("Failed to record resolved input on task '" + taskId + "' even though its existence was verified");
+                        throw new IllegalStateException("Failed to mark task '" + taskId + "' SUCCEEDED even though its existence was verified");
                     }
 
                     connection.commit();
@@ -2288,6 +2322,220 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
+    public Optional<TaskRunSnapshot> tryMarkAttemptWaitingForRetry(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, Instant nextAttemptTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
+        }
+
+        if (taskFailure == null) {
+            throw new IllegalArgumentException("Task failure cannot be null");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (nextAttemptTime == null) {
+            throw new IllegalArgumentException("Next attempt time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
+        }
+
+        String attemptSql = """
+                UPDATE task_attempts
+                SET 
+                    task_attempt_status = 'FAILED',
+                    task_failure = ?::jsonb,
+                    output = NULL,
+                    completion_time = ?,
+                    lease_expiration_time = NULL,
+                    version = version + 1
+                WHERE attempt_id = ?
+                    AND task_attempt_status = 'RUNNING'
+                    AND version = ?
+                    AND worker_id = ?
+                    AND lease_expiration_time > ?
+                RETURNING
+                    attempt_id,
+                    workflow_run_id,
+                    task_id,
+                    attempt_number,
+                    task_attempt_status,
+                    start_time,
+                    completion_time,
+                    output,
+                    last_failure,
+                    cancellation_reason,
+                    worker_id,
+                    lease_expiration_time,
+                    version
+                """;
+
+        String taskSql = """
+                UPDATE task_runs
+                SET
+                    task_run_status = 'RETRY_WAIT',
+                    last_failure = ?::jsonb,
+                    output = NULL,
+                    next_attempt_time = ?,
+                    version = version + 1
+                WHERE workflow_run_id = ?
+                    AND task_id = ?
+                    AND task_run_status = 'RUNNING'
+                    AND version = ?
+                RETURNING
+                    workflow_run_id,
+                    task_id,
+                    task_run_status,
+                    successor_processing_status,
+                    attempt_count,
+                    idempotency_key,
+                    resolved_input,
+                    output,
+                    last_failure,
+                    scheduler_id,
+                    successor_processing_lease_expiration_time,
+                    next_attempt_time,
+                    creation_time,
+                    ready_time,
+                    start_time,
+                    completion_time,
+                    cancellation_reason,
+                    skip_reason,
+                    version
+                """;
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+
+            TaskFailureJson taskFailureJson = new TaskFailureJson(
+                    taskFailure.getType(),
+                    taskFailure.getPhase(),
+                    taskFailure.getRetryability(),
+                    taskFailure.getCode(),
+                    taskFailure.getMessage(),
+                    taskFailure.getExceptionType(),
+                    taskFailure.getDetails()
+            );
+
+            String taskFailureJsonString;
+
+            try {
+                taskFailureJsonString = objectMapper.writeValueAsString(taskFailureJson);
+            } catch (JsonProcessingException exception) {
+                connection.rollback();
+
+                throw new ExecutionStateStorageException(exception.getMessage(), exception);
+            }
+
+            String workflowRunId;
+            String taskId;
+
+            try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
+                attemptStatement.setString(1, taskFailureJsonString);
+                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(3, UUID.fromString(attemptId));
+                attemptStatement.setLong(4, expectedTaskAttemptVersion);
+                attemptStatement.setString(5, workerId);
+                attemptStatement.setObject(6, clock.instant());
+
+                try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
+                    if (!(attemptResultSet.next())) {
+                        if (!(taskAttemptExists(attemptId, connection))) {
+                            throw new IllegalStateException("Task attempt '" + attemptId + "' does not exist");
+                        }
+
+                        return Optional.empty();
+                    }
+
+                    workflowRunId = attemptResultSet.getObject("workflow_run_id", UUID.class).toString();
+                    taskId = attemptResultSet.getString("task_id");
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
+            }
+
+            TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
+
+            if (taskRunSnapshot == null) {
+                connection.rollback();
+
+                throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+            }
+
+            TaskRunStatus taskRunStatus = taskRunSnapshot.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.RUNNING) {
+                connection.rollback();
+
+                throw new IllegalStateException("Cannot mark attempt FAILED because task '" + taskId + "' is " + taskRunStatus);
+            }
+
+            if (taskRunSnapshot.getVersion() != expectedTaskRunVersion) {
+                connection.rollback();
+
+                return Optional.empty();
+            }
+
+            try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
+                taskStatement.setString(1, taskFailureJsonString);
+                taskStatement.setObject(2, nextAttemptTime);
+                taskStatement.setObject(3, UUID.fromString(workflowRunId));
+                taskStatement.setString(4, taskId);
+                taskStatement.setLong(5, expectedTaskRunVersion);
+
+                try (ResultSet taskResultSet = taskStatement.executeQuery()) {
+                    if (!(taskResultSet.next())) {
+                        connection.rollback();
+
+                        throw new IllegalStateException("Failed to mark task '" + taskId + "' RETRY_WAIT even though its existence was verified");
+                    }
+
+                    connection.commit();
+
+                    return Optional.of(mapTaskRunSnapshot(taskResultSet));
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkAttemptPermanentlyFailed(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        return tryCompleteAttemptFailure(attemptId, workerId, taskFailure, completionTime, TaskRunStatus.FAILED, expectedTaskRunVersion, expectedTaskAttemptVersion);
+    }
+
+    @Override
+    public Optional<TaskRunSnapshot> tryMarkAttemptRequiresAttention(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        return tryCompleteAttemptFailure(attemptId, workerId, taskFailure, completionTime, TaskRunStatus.REQUIRES_ATTENTION, expectedTaskRunVersion, expectedTaskAttemptVersion);
+    }
+
+    @Override
     public Optional<TaskRunSnapshot> tryMarkTaskFailedBeforeAttempt(String workflowRunId, String taskId, TaskFailure taskFailure, Instant completionTime, long expectedVersion) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
@@ -2388,6 +2636,408 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 }
 
                 throw exception;
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
+    public Optional<TaskAttemptSnapshotResult> tryRecoverExpiredAttemptForRetry(String attemptId, TaskFailure taskFailure, Instant completionTime, Instant nextAttemptTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (taskFailure == null) {
+            throw new IllegalArgumentException("Task failure cannot be null");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (nextAttemptTime == null) {
+            throw new IllegalArgumentException("Next attempt time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
+        }
+
+        String attemptSql = """
+                UPDATE task_attempts
+                SET 
+                    task_attempt_status = 'ABANDONED',
+                    task_failure = ?::jsonb,
+                    output = NULL,
+                    completion_time = ?,
+                    lease_expiration_time = NULL,
+                    version = version + 1
+                WHERE attempt_id = ?
+                    AND task_attempt_status = 'RUNNING'
+                    AND version = ?
+                    AND lease_expiration_time <= ?
+                RETURNING
+                    attempt_id,
+                    workflow_run_id,
+                    task_id,
+                    attempt_number,
+                    task_attempt_status,
+                    start_time,
+                    completion_time,
+                    output,
+                    last_failure,
+                    cancellation_reason,
+                    worker_id,
+                    lease_expiration_time,
+                    version
+                """;
+
+        String taskSql = """
+                UPDATE task_runs
+                SET
+                    task_run_status = 'RETRY_WAIT',
+                    last_failure = ?::jsonb,
+                    output = NULL,
+                    next_attempt_time = ?,
+                    version = version + 1
+                WHERE workflow_run_id = ?
+                    AND task_id = ?
+                    AND task_run_status = 'RUNNING'
+                    AND version = ?
+                RETURNING
+                    workflow_run_id,
+                    task_id,
+                    task_run_status,
+                    successor_processing_status,
+                    attempt_count,
+                    idempotency_key,
+                    resolved_input,
+                    output,
+                    last_failure,
+                    scheduler_id,
+                    successor_processing_lease_expiration_time,
+                    next_attempt_time,
+                    creation_time,
+                    ready_time,
+                    start_time,
+                    completion_time,
+                    cancellation_reason,
+                    skip_reason,
+                    version
+                """;
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+
+            TaskFailureJson taskFailureJson = new TaskFailureJson(
+                    taskFailure.getType(),
+                    taskFailure.getPhase(),
+                    taskFailure.getRetryability(),
+                    taskFailure.getCode(),
+                    taskFailure.getMessage(),
+                    taskFailure.getExceptionType(),
+                    taskFailure.getDetails()
+            );
+
+            String taskFailureJsonString;
+
+            try {
+                taskFailureJsonString = objectMapper.writeValueAsString(taskFailureJson);
+            } catch (JsonProcessingException exception) {
+                connection.rollback();
+
+                throw new ExecutionStateStorageException(exception.getMessage(), exception);
+            }
+
+            String workflowRunId;
+            String taskId;
+
+            TaskAttemptSnapshot taskAttemptSnapshot;
+
+            try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
+                attemptStatement.setString(1, taskFailureJsonString);
+                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(3, UUID.fromString(attemptId));
+                attemptStatement.setLong(4, expectedTaskAttemptVersion);
+                attemptStatement.setObject(5, clock.instant());
+
+                try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
+                    if (!(attemptResultSet.next())) {
+                        if (!(taskAttemptExists(attemptId, connection))) {
+                            throw new IllegalStateException("Task attempt '" + attemptId + "' does not exist");
+                        }
+
+                        return Optional.empty();
+                    }
+
+                    workflowRunId = attemptResultSet.getObject("workflow_run_id", UUID.class).toString();
+                    taskId = attemptResultSet.getString("task_id");
+
+                    taskAttemptSnapshot = mapTaskAttemptSnapshot(attemptResultSet);
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
+            }
+
+            TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
+
+            if (taskRunSnapshot == null) {
+                connection.rollback();
+
+                throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+            }
+
+            TaskRunStatus taskRunStatus = taskRunSnapshot.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.RUNNING) {
+                connection.rollback();
+
+                throw new IllegalStateException("Cannot mark attempt ABANDONED because task '" + taskId + "' is " + taskRunStatus);
+            }
+
+            if (taskRunSnapshot.getVersion() != expectedTaskRunVersion) {
+                connection.rollback();
+
+                return Optional.empty();
+            }
+
+            try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
+                taskStatement.setString(1, taskFailureJsonString);
+                taskStatement.setObject(2, nextAttemptTime);
+                taskStatement.setObject(3, UUID.fromString(workflowRunId));
+                taskStatement.setString(4, taskId);
+                taskStatement.setLong(5, expectedTaskRunVersion);
+
+                try (ResultSet taskResultSet = taskStatement.executeQuery()) {
+                    if (!(taskResultSet.next())) {
+                        connection.rollback();
+
+                        throw new IllegalStateException("Failed to mark task '" + taskId + "' RETRY_WAIT even though its existence was verified");
+                    }
+
+                    connection.commit();
+
+                    return Optional.of(new TaskAttemptSnapshotResult(mapTaskRunSnapshot(taskResultSet), taskAttemptSnapshot));
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
+    public Optional<TaskAttemptSnapshotResult> tryRecoverExpiredAttemptForPermanentFailure(String attemptId, TaskFailure taskFailure, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (taskFailure == null) {
+            throw new IllegalArgumentException("Task failure cannot be null");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
+        }
+
+        String attemptSql = """
+                UPDATE task_attempts
+                SET 
+                    task_attempt_status = 'ABANDONED',
+                    task_failure = ?::jsonb,
+                    output = NULL,
+                    completion_time = ?,
+                    lease_expiration_time = NULL,
+                    version = version + 1
+                WHERE attempt_id = ?
+                    AND task_attempt_status = 'RUNNING'
+                    AND version = ?
+                    AND lease_expiration_time <= ?
+                RETURNING
+                    attempt_id,
+                    workflow_run_id,
+                    task_id,
+                    attempt_number,
+                    task_attempt_status,
+                    start_time,
+                    completion_time,
+                    output,
+                    last_failure,
+                    cancellation_reason,
+                    worker_id,
+                    lease_expiration_time,
+                    version
+                """;
+
+        String taskSql = """
+                UPDATE task_runs
+                SET
+                    task_run_status = 'FAILED',
+                    successor_processing_status = 'PENDING',
+                    last_failure = ?::jsonb,
+                    output = NULL,
+                    next_attempt_time = NULL,
+                    completion_time = ?,
+                    version = version + 1
+                WHERE workflow_run_id = ?
+                    AND task_id = ?
+                    AND task_run_status = 'RUNNING'
+                    AND version = ?
+                RETURNING
+                    workflow_run_id,
+                    task_id,
+                    task_run_status,
+                    successor_processing_status,
+                    attempt_count,
+                    idempotency_key,
+                    resolved_input,
+                    output,
+                    last_failure,
+                    scheduler_id,
+                    successor_processing_lease_expiration_time,
+                    next_attempt_time,
+                    creation_time,
+                    ready_time,
+                    start_time,
+                    completion_time,
+                    cancellation_reason,
+                    skip_reason,
+                    version
+                """;
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+
+            TaskFailureJson taskFailureJson = new TaskFailureJson(
+                    taskFailure.getType(),
+                    taskFailure.getPhase(),
+                    taskFailure.getRetryability(),
+                    taskFailure.getCode(),
+                    taskFailure.getMessage(),
+                    taskFailure.getExceptionType(),
+                    taskFailure.getDetails()
+            );
+
+            String taskFailureJsonString;
+
+            try {
+                taskFailureJsonString = objectMapper.writeValueAsString(taskFailureJson);
+            } catch (JsonProcessingException exception) {
+                connection.rollback();
+
+                throw new ExecutionStateStorageException(exception.getMessage(), exception);
+            }
+
+            String workflowRunId;
+            String taskId;
+
+            TaskAttemptSnapshot taskAttemptSnapshot;
+
+            try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
+                attemptStatement.setString(1, taskFailureJsonString);
+                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(3, UUID.fromString(attemptId));
+                attemptStatement.setLong(4, expectedTaskAttemptVersion);
+                attemptStatement.setObject(5, clock.instant());
+
+                try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
+                    if (!(attemptResultSet.next())) {
+                        if (!(taskAttemptExists(attemptId, connection))) {
+                            throw new IllegalStateException("Task attempt '" + attemptId + "' does not exist");
+                        }
+
+                        return Optional.empty();
+                    }
+
+                    workflowRunId = attemptResultSet.getObject("workflow_run_id", UUID.class).toString();
+                    taskId = attemptResultSet.getString("task_id");
+
+                    taskAttemptSnapshot = mapTaskAttemptSnapshot(attemptResultSet);
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
+            }
+
+            TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
+
+            if (taskRunSnapshot == null) {
+                connection.rollback();
+
+                throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+            }
+
+            TaskRunStatus taskRunStatus = taskRunSnapshot.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.RUNNING) {
+                connection.rollback();
+
+                throw new IllegalStateException("Cannot mark attempt ABANDONED because task '" + taskId + "' is " + taskRunStatus);
+            }
+
+            if (taskRunSnapshot.getVersion() != expectedTaskRunVersion) {
+                connection.rollback();
+
+                return Optional.empty();
+            }
+
+            try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
+                taskStatement.setString(1, taskFailureJsonString);
+                taskStatement.setObject(2, completionTime);
+                taskStatement.setObject(3, UUID.fromString(workflowRunId));
+                taskStatement.setString(4, taskId);
+                taskStatement.setLong(5, expectedTaskRunVersion);
+
+                try (ResultSet taskResultSet = taskStatement.executeQuery()) {
+                    if (!(taskResultSet.next())) {
+                        connection.rollback();
+
+                        throw new IllegalStateException("Failed to mark task '" + taskId + "' FAILED even though its existence was verified");
+                    }
+
+                    connection.commit();
+
+                    return Optional.of(new TaskAttemptSnapshotResult(mapTaskRunSnapshot(taskResultSet), taskAttemptSnapshot));
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
             }
         } catch (SQLException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
@@ -2588,14 +3238,216 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         }
     }
 
+    private Optional<TaskRunSnapshot> tryCompleteAttemptFailure(String attemptId, String workerId, TaskFailure taskFailure, Instant completionTime, TaskRunStatus terminalTaskStatus, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
+        if (attemptId == null || attemptId.isBlank()) {
+            throw new IllegalArgumentException("Attempt id cannot be null or blank");
+        }
+
+        if (workerId == null || workerId.isBlank()) {
+            throw new IllegalArgumentException("Worker id cannot be null or blank");
+        }
+
+        if (taskFailure == null) {
+            throw new IllegalArgumentException("Task failure cannot be null");
+        }
+
+        if (completionTime == null) {
+            throw new IllegalArgumentException("Completion time cannot be null");
+        }
+
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
+        }
+
+        String attemptSql = """
+                UPDATE task_attempts
+                SET 
+                    task_attempt_status = 'FAILED',
+                    task_failure = ?::jsonb,
+                    output = NULL,
+                    completion_time = ?,
+                    lease_expiration_time = NULL,
+                    version = version + 1
+                WHERE attempt_id = ?
+                    AND task_attempt_status = 'RUNNING'
+                    AND version = ?
+                    AND worker_id = ?
+                    AND lease_expiration_time > ?
+                RETURNING
+                    attempt_id,
+                    workflow_run_id,
+                    task_id,
+                    attempt_number,
+                    task_attempt_status,
+                    start_time,
+                    completion_time,
+                    output,
+                    last_failure,
+                    cancellation_reason,
+                    worker_id,
+                    lease_expiration_time,
+                    version
+                """;
+
+        String taskSql = """
+                UPDATE task_runs
+                SET
+                    task_run_status = ?,
+                    successor_processing_status = 'PENDING',
+                    last_failure = ?::jsonb,
+                    output = NULL,
+                    next_attempt_time = NULL,
+                    completion_time = ?,
+                    version = version + 1
+                WHERE workflow_run_id = ?
+                    AND task_id = ?
+                    AND task_run_status = 'RUNNING'
+                    AND version = ?
+                RETURNING
+                    workflow_run_id,
+                    task_id,
+                    task_run_status,
+                    successor_processing_status,
+                    attempt_count,
+                    idempotency_key,
+                    resolved_input,
+                    output,
+                    last_failure,
+                    scheduler_id,
+                    successor_processing_lease_expiration_time,
+                    next_attempt_time,
+                    creation_time,
+                    ready_time,
+                    start_time,
+                    completion_time,
+                    cancellation_reason,
+                    skip_reason,
+                    version
+                """;
+
+        try (Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+
+            TaskFailureJson taskFailureJson = new TaskFailureJson(
+                    taskFailure.getType(),
+                    taskFailure.getPhase(),
+                    taskFailure.getRetryability(),
+                    taskFailure.getCode(),
+                    taskFailure.getMessage(),
+                    taskFailure.getExceptionType(),
+                    taskFailure.getDetails()
+            );
+
+            String taskFailureJsonString;
+
+            try {
+                taskFailureJsonString = objectMapper.writeValueAsString(taskFailureJson);
+            } catch (JsonProcessingException exception) {
+                connection.rollback();
+
+                throw new ExecutionStateStorageException(exception.getMessage(), exception);
+            }
+
+            String workflowRunId;
+            String taskId;
+
+            try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
+                attemptStatement.setString(1, taskFailureJsonString);
+                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(3, UUID.fromString(attemptId));
+                attemptStatement.setLong(4, expectedTaskAttemptVersion);
+                attemptStatement.setString(5, workerId);
+                attemptStatement.setObject(6, clock.instant());
+
+                try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
+                    if (!(attemptResultSet.next())) {
+                        if (!(taskAttemptExists(attemptId, connection))) {
+                            throw new IllegalStateException("Task attempt '" + attemptId + "' does not exist");
+                        }
+
+                        return Optional.empty();
+                    }
+
+                    workflowRunId = attemptResultSet.getObject("workflow_run_id", UUID.class).toString();
+                    taskId = attemptResultSet.getString("task_id");
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
+            }
+
+            TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
+
+            if (taskRunSnapshot == null) {
+                connection.rollback();
+
+                throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+            }
+
+            TaskRunStatus taskRunStatus = taskRunSnapshot.getTaskRunStatus();
+
+            if (taskRunStatus != TaskRunStatus.RUNNING) {
+                connection.rollback();
+
+                throw new IllegalStateException("Cannot mark attempt FAILED because task '" + taskId + "' is " + taskRunStatus);
+            }
+
+            if (taskRunSnapshot.getVersion() != expectedTaskRunVersion) {
+                connection.rollback();
+
+                return Optional.empty();
+            }
+
+            try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
+                taskStatement.setString(1, terminalTaskStatus.toString());
+                taskStatement.setString(2, taskFailureJsonString);
+                taskStatement.setObject(3, completionTime);
+                taskStatement.setObject(4, UUID.fromString(workflowRunId));
+                taskStatement.setString(5, taskId);
+                taskStatement.setLong(6, expectedTaskRunVersion);
+
+                try (ResultSet taskResultSet = taskStatement.executeQuery()) {
+                    if (!(taskResultSet.next())) {
+                        connection.rollback();
+
+                        throw new IllegalStateException("Failed to mark task '" + taskId + "' " + terminalTaskStatus + " even though its existence was verified");
+                    }
+
+                    connection.commit();
+
+                    return Optional.of(mapTaskRunSnapshot(taskResultSet));
+                } catch (Exception exception) {
+                    try {
+                        connection.rollback();
+                    } catch (SQLException rollbackException) {
+                        exception.addSuppressed(rollbackException);
+                    }
+
+                    throw exception;
+                }
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
     private CompiledWorkflowSnapshot getCompiledWorkflowSnapshot(String compiledWorkflowId, Connection connection) {
         String sql = """
                 SELECT
-                    compiled_workflow_id;
-                    workflow_id;
-                    compiled_workflow_hash;
-                    compiled_workflow;
-                    creation_time;
+                    compiled_workflow_id,
+                    workflow_id,
+                    compiled_workflow_hash,
+                    compiled_workflow,
+                    creation_time
                 FROM compiled_workflows
                 WHERE compiled_workflow_id = ?
                 LIMIT 1
@@ -2619,11 +3471,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     private CompiledWorkflowSnapshot getCompiledWorkflowSnapshot(String workflowId, String compiledWorkflowHash, Connection connection) {
         String sql = """
                 SELECT
-                    compiled_workflow_id;
-                    workflow_id;
-                    compiled_workflow_hash;
-                    compiled_workflow;
-                    creation_time;
+                    compiled_workflow_id,
+                    workflow_id,
+                    compiled_workflow_hash,
+                    compiled_workflow,
+                    creation_time
                 FROM compiled_workflows
                 WHERE workflow_id = ?
                     AND compiled_workflow_hash = ?

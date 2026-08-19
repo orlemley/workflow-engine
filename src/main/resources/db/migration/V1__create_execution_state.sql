@@ -69,7 +69,7 @@ CREATE TABLE task_attempts (
     task_attempt_status VARCHAR(32) NOT NULL,
     completion_time TIMESTAMPTZ,
     output JSONB,
-    last_failure JSONB,
+    task_failure JSONB,
     cancellation_reason TEXT,
     worker_id VARCHAR(255),
     lease_expiration_time TIMESTAMPTZ,
