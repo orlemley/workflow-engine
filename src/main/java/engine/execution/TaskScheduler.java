@@ -201,7 +201,7 @@ public class TaskScheduler {
                                 try {
                                     reservation.dispatch(compiledTask, claimTaskResult);
                                 } catch (RejectedExecutionException exception) {
-                                    stateManager.tryReleaseUndispatchedAttempt(claimedTaskAttempt.getAttemptId(), claimedTaskAttempt.getWorkerId(), currentTime, claimedTaskAttempt.getVersion());
+                                    stateManager.tryReleaseUndispatchedAttempt(claimedTaskAttempt.getAttemptId(), claimedTaskAttempt.getWorkerId(), currentTime, claimedTaskAttempt.getVersion(), claimedTaskRun.getVersion());
 
                                     continue;
                                 }

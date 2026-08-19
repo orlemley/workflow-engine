@@ -1682,7 +1682,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
 
             if (taskRunStatus != TaskRunStatus.RUNNING) {
-                return Optional.empty();
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' ABANDONED because task '" + taskId + "' in workflow run '" + workflowRunId + "' is " + taskRunStatus);
             }
 
             if (taskRun.getVersion() != expectedTaskRunVersion) {
@@ -1775,7 +1775,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             TaskRunStatus taskRunStatus = taskRun.getTaskRunStatus();
 
             if (taskRunStatus != TaskRunStatus.RUNNING) {
-                return Optional.empty();
+                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' ABANDONED because task '" + taskId + "' in workflow run '" + workflowRunId + "' is " + taskRunStatus);
             }
 
             if (taskRun.getVersion() != expectedTaskRunVersion) {
@@ -2017,7 +2017,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             long taskRunVersion = taskRun.getVersion();
 
             if (taskRunVersion != expectedTaskRunVersion) {
-                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
+                return Optional.empty();
             }
 
             taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);
@@ -2051,7 +2051,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         }
     }
 
-    public Optional<TaskAttemptSnapshotResult> tryReleaseUndispatchedAttempt(String attemptId, String workerId, Instant completionTime, long expectedVersion) {
+    public Optional<TaskAttemptSnapshotResult> tryReleaseUndispatchedAttempt(String attemptId, String workerId, Instant completionTime, long expectedTaskRunVersion, long expectedTaskAttemptVersion) {
         if (attemptId == null || attemptId.isBlank()) {
             throw new IllegalArgumentException("Attempt id cannot be null or blank");
         }
@@ -2060,8 +2060,12 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             throw new IllegalArgumentException("Worker id cannot be null or blank");
         }
 
-        if (expectedVersion < 0) {
-            throw new IllegalArgumentException("Expected version cannot be less than 0");
+        if (expectedTaskRunVersion < 0) {
+            throw new IllegalArgumentException("Expected task run version cannot be less than 0");
+        }
+
+        if (expectedTaskAttemptVersion < 0) {
+            throw new IllegalArgumentException("Expected task attempt version cannot be less than 0");
         }
 
         lock.lock();
@@ -2073,7 +2077,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 throw new IllegalStateException("Mutable task attempt cannot be null: " + attemptId);
             }
 
-            if (taskAttempt.getVersion() != expectedVersion) {
+            if (taskAttempt.getVersion() != expectedTaskAttemptVersion) {
                 return Optional.empty();
             }
 
@@ -2096,6 +2100,10 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             if (taskRun.getTaskRunStatus() != TaskRunStatus.RUNNING) {
                 throw new IllegalStateException("Cannot release undispatched attempt '" + attemptId + "' because task '" + taskId + "' in workflow run '" + workflowRunId + "' is not RUNNING");
+            }
+
+            if (taskRun.getVersion() != expectedTaskRunVersion) {
+                return Optional.empty();
             }
 
             taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.ABANDONED);
@@ -2255,7 +2263,23 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             Set<String> taskIds = taskIdsByWorkflowRunId.get(workflowRunId);
 
             for (String taskId : taskIds) {
-                MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
+                TaskRunKey taskRunKey = new TaskRunKey(workflowRunId, taskId);
+
+                List<String> taskRunAttemptIds = attemptIdsByTaskRunKey.get(taskRunKey);
+
+                for (String attemptId : taskRunAttemptIds) {
+                    MutableTaskAttempt taskAttempt = taskAttempts.get(attemptId);
+
+                    if (taskAttempt.getTaskAttemptStatus() == TaskAttemptStatus.RUNNING) {
+                        taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);
+                        taskAttempt.setCancellationReason(cancellationReason);
+                        taskAttempt.setCompletionTime(completionTime);
+                        taskAttempt.setLeaseExpirationTime(null);
+                        taskAttempt.incrementVersion();
+                    }
+                }
+
+                MutableTaskRun taskRun = taskRuns.get(taskRunKey);
 
                 if (taskRun == null) {
                     throw new IllegalStateException("Mutable task run cannot be null: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
