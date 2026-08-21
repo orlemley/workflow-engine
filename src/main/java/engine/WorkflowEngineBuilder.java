@@ -74,7 +74,7 @@ public class WorkflowEngineBuilder {
     }
 
     public WorkflowEngineBuilder withExecutionStateManager(ExecutionStateManager stateManager) {
-        if (stateManager != null) {
+        if (this.stateManager != null) {
             throw new IllegalStateException("Cannot make workflow engine builder with execution state manager because it already has an execution state manager");
         }
 

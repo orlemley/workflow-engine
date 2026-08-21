@@ -10,6 +10,7 @@ The project demonstrates:
 - Workflow compilation and dependency validation
 - Dependency-aware task scheduling
 - Parallel execution of independent tasks
+- PostgreSQL database persistence
 - Task outputs referenced by downstream tasks
 - Retry policies and delayed retries
 - Task attempts and attempt history
@@ -70,6 +71,13 @@ src/
                     ExpiredAttemptResult.java
                     TaskClaimRequest.java
                     WorkflowHashKey.java
+                    database/
+                        DatabaseExecutionStateManager.java
+                        CompiledValueJsonConverter.java
+                        ExecutionStateStorageException.java
+                        IllegalStorageResultException.java
+                        json/
+                            JSON persistence models
                     memory/
                         InMemoryExecutionStateManager.java
                         StoredCompiledWorkflow.java
@@ -155,6 +163,12 @@ src/
                     FailureTaskAttemptExecutionResult.java
                     TransitionsAttemptResult.java
                     WorkflowCompletionResult.java
+                    
+            resources/
+                db/
+                    migration/
+                        V1__create_execution_state.sql
+                        V2__create_execution_state_indexes.sql
     test/
         engine/
             compilation/
@@ -403,6 +417,7 @@ Version 0.4 includes:
 
 - Dependency-aware scheduling
 - Parallel task execution
+- Database persistence of workflow state
 - Task retries
 - Task attempt history
 - Attempt leases and recovery
@@ -410,13 +425,9 @@ Version 0.4 includes:
 - JSON workflow loading
 - CLI execution
 
-The biggest limitation right now is that everything happens in-memory.
-
-The next major improvement will involve persisting important data about the states of workflows in a database.
-
 Planned improvements may include:
 
- - Database persistence and workflow resumability
+ - Workflow resumability
  - More built-in task types
  - Web/desktop interface
  - Better visualization/logging of outputs
