@@ -223,7 +223,8 @@ public interface ExecutionStateManager {
             String attemptId,
             String workerId,
             Instant completionTime,
-            long expectedVersion
+            long expectedTaskRunVersion,
+            long expectedTaskAttemptVersion
     );
 
     WorkflowCompletionResult tryCompleteWorkflowRun(

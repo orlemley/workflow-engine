@@ -20,9 +20,7 @@ import engine.workflow.Dependency;
 
 import javax.sql.DataSource;
 import java.sql.*;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
+import java.time.*;
 import java.util.*;
 
 public class DatabaseExecutionStateManager implements ExecutionStateManager {
@@ -150,7 +148,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 statement.setObject(2, workflowId);
                 statement.setObject(3, compiledWorkflowHash);
                 statement.setString(4, compiledWorkflowJsonString);
-                statement.setObject(5, creationTime);
+                statement.setObject(5, creationTime.atOffset(ZoneOffset.UTC));
 
                 try (ResultSet resultSet = statement.executeQuery()){
                     if (!(resultSet.next())) {
@@ -161,7 +159,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                         if (compiledWorkflowSnapshot == null) {
                             throw new IllegalStateException("Compiled workflow could not be stored even though its workflowId-hash combination does not exist in the database");
                         }
+
+                        return compiledWorkflowSnapshot;
                     }
+
+                    connection.commit();
 
                     return mapCompiledWorkflowSnapshot(resultSet);
                 } catch (Exception exception) {
@@ -224,8 +226,6 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
         }
 
-
-
         String workflowSql = """
                 INSERT INTO workflow_runs (
                     workflow_run_id,
@@ -235,6 +235,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     version
                 )
                 VALUES (?, ?, ?, 'CREATED', 0)
+                ON CONFLICT (workflow_run_id) DO NOTHING
                 RETURNING
                     workflow_run_id,
                     compiled_workflow_id,
@@ -280,15 +281,6 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
 
-            // There is a race between here and when the query is executed
-            // If insert fails, a different exception will be thrown than illegal state
-            // But this is only possible if a workflow with the exact same UUID as this one is inserted between now and then
-            // This check is mostly to verify that something is not causing non-random duplicate workflow run ids, so I think that this race is fine for now
-            // because it requires UUID collision in a small timeframe
-            if (workflowRunExists(workflowRunId, connection)) {
-                return Optional.empty();
-            }
-
             CompiledWorkflowSnapshot compiledWorkflowSnapshot = getCompiledWorkflowSnapshot(compiledWorkflowId, connection);
 
             if (compiledWorkflowSnapshot == null) {
@@ -302,7 +294,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             try (PreparedStatement workflowStatement = connection.prepareStatement(workflowSql)) {
                 workflowStatement.setObject(1, UUID.fromString(workflowRunId));
                 workflowStatement.setObject(2, UUID.fromString(compiledWorkflowId));
-                workflowStatement.setObject(3, creationTime);
+                workflowStatement.setObject(3, creationTime.atOffset(ZoneOffset.UTC));
 
                 try (ResultSet workflowResultSet = workflowStatement.executeQuery()){
                     if (!(workflowResultSet.next())) {
@@ -335,7 +327,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     taskStatement.setObject(1, UUID.fromString(workflowRunId));
                     taskStatement.setString(2, taskId);
                     taskStatement.setString(3, workflowRunId + ":" + taskId);
-                    taskStatement.setObject(4, creationTime);
+                    taskStatement.setObject(4, creationTime.atOffset(ZoneOffset.UTC));
 
                     taskStatement.addBatch();
                 }
@@ -441,7 +433,6 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 WHERE workflow_run_id = ?
                     AND workflow_run_status = 'CREATED'
                     AND version = ?
-                    AND workflow_run_status = 'PENDING'
                 RETURNING
                     workflow_run_id,
                     compiled_workflow_id,
@@ -461,26 +452,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     version = version + 1
                 WHERE workflow_run_id = ?
                     AND task_id = ?
-                RETURNING
-                    workflow_run_id,
-                    task_id,
-                    task_run_status,
-                    successor_processing_status,
-                    attempt_count,
-                    idempotency_key,
-                    resolved_input,
-                    output,
-                    last_failure,
-                    scheduler_id,
-                    successor_processing_lease_expiration_time,
-                    next_attempt_time,
-                    creation_time,
-                    ready_time,
-                    start_time,
-                    completion_time,
-                    cancellation_reason,
-                    skip_reason,
-                    version
+                    AND task_run_status = 'PENDING'
                 """;
 
         try (Connection connection = dataSource.getConnection()) {
@@ -489,7 +461,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             WorkflowRunSnapshot workflowRunSnapshot;
 
             try (PreparedStatement workflowStatement = connection.prepareStatement(workflowSql)) {
-                workflowStatement.setObject(1, startTime);
+                workflowStatement.setObject(1, startTime.atOffset(ZoneOffset.UTC));
                 workflowStatement.setObject(2, UUID.fromString(workflowRunId));
                 workflowStatement.setLong(3, expectedVersion);
 
@@ -517,29 +489,28 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             }
             try {
                 for (String rootTaskId : rootTaskIds) {
+
+                    TaskRunSnapshot rootTaskRunSnapshot = getTaskRunForUpdate(workflowRunId, rootTaskId, connection);
+
+                    if (rootTaskRunSnapshot == null) {
+                        throw new IllegalStateException("Task '" + rootTaskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                    }
+
+                    TaskRunStatus rootTaskRunStatus = rootTaskRunSnapshot.getTaskRunStatus();
+
+                    if (rootTaskRunStatus != TaskRunStatus.PENDING) {
+                        throw new IllegalStateException("Root task run must be PENDING when the workflow starts but it was " + rootTaskRunStatus + ": workflowRunId=" + workflowRunId + "; taskId=" + rootTaskId);
+                    }
+
                     try (PreparedStatement rootTaskStatement = connection.prepareStatement(rootTaskSql)) {
-                        rootTaskStatement.setObject(1, startTime);
+                        rootTaskStatement.setObject(1, startTime.atOffset(ZoneOffset.UTC));
                         rootTaskStatement.setObject(2, UUID.fromString(workflowRunId));
                         rootTaskStatement.setString(3, rootTaskId);
 
-                        try (ResultSet rootTaskResultSet = rootTaskStatement.executeQuery()) {
-                            if (!(rootTaskResultSet.next())) {
-                                connection.rollback();
+                        int updated = rootTaskStatement.executeUpdate();
 
-                                if (!(taskRunExists(workflowRunId, rootTaskId, connection))) {
-                                    throw new IllegalStateException("Task '" + rootTaskId + "' in workflow run '" + workflowRunId + "' does not exist");
-                                } else {
-                                    throw new IllegalStateException("Root task '" + rootTaskId + "' exists but could not be updated during workflow run start");
-                                }
-                            }
-                        } catch (Exception exception) {
-                            try {
-                                connection.rollback();
-                            } catch (SQLException rollbackException) {
-                                exception.addSuppressed(rollbackException);
-                            }
-
-                            throw exception;
+                        if (updated != 1) {
+                            throw new IllegalStateException("Expected 1 row to be updated for task '" + rootTaskId + "' during workflow start, but " + updated + " rows were updated instead");
                         }
                     }
                 }
@@ -601,7 +572,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)
         ) {
-            statement.setObject(1, workflowRunId);
+            statement.setObject(1, UUID.fromString(workflowRunId));
             statement.setString(2, taskId);
 
             try (ResultSet resultSet = statement.executeQuery()) {
@@ -695,82 +666,85 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         }
 
         String sql = """
-                SELECT
-                    w.workflow_run_status,
-                    t.workflow_run_id,
-                    t.task_id,
-                    t.task_run_status,
-                    t.successor_processing_status,
-                    t.attempt_count,
-                    t.idempotency_key,
-                    t.resolved_input,
-                    t.output,
-                    t.last_failure,
-                    t.scheduler_id,
-                    t.successor_processing_lease_expiration_time,
-                    t.next_attempt_time,
-                    t.creation_time,
-                    t.ready_time,
-                    t.start_time,
-                    t.completion_time,
-                    t.cancellation_reason,
-                    t.skip_reason,
-                    t.version
-                FROM
-                    task_runs t
-                    INNER JOIN workflow_runs w
-                        ON t.workflow_run_id = w.workflow_run_id
-                WHERE t.workflow_run_id = ?
-                    AND t.task_id = ?
-                    AND t.task_run_status = 'PENDING'
-                    AND t.version = ?
+                UPDATE task_runs
+                SET
+                    task_run_status = 'READY',
+                    ready_time = ?,
+                    next_attempt_time = NULL,
+                    version = version + 1
+                WHERE workflow_run_id = ?
+                    AND task_id = ?
+                    AND task_run_status = 'PENDING'
+                    AND version = ?
+                RETURNING
+                    workflow_run_id,
+                    task_id,
+                    task_run_status,
+                    successor_processing_status,
+                    attempt_count,
+                    idempotency_key,
+                    resolved_input,
+                    output,
+                    last_failure,
+                    scheduler_id,
+                    successor_processing_lease_expiration_time,
+                    next_attempt_time,
+                    creation_time,
+                    ready_time,
+                    start_time,
+                    completion_time,
+                    cancellation_reason,
+                    skip_reason,
+                    version
                 """;
 
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
 
-            WorkflowRunSnapshot workflowRunSnapshot = getWorkflowRunForShare(workflowRunId, connection);
+            try {
+                WorkflowRunSnapshot workflowRunSnapshot = getWorkflowRunForShare(workflowRunId, connection);
 
-            if (workflowRunSnapshot == null) {
-                throw new IllegalStateException("Workflow run '" + workflowRunId + "' does not exist");
-            }
+                if (workflowRunSnapshot == null) {
+                    throw new IllegalStateException("Workflow run '" + workflowRunId + "' does not exist");
+                }
 
-            WorkflowRunStatus workflowRunStatus = workflowRunSnapshot.getWorkflowRunStatus();
+                WorkflowRunStatus workflowRunStatus = workflowRunSnapshot.getWorkflowRunStatus();
 
-            if (workflowRunStatus != WorkflowRunStatus.RUNNING) {
-                throw new IllegalStateException("Cannot mark task run '" + taskId + "' ready because workflow run '" + workflowRunId + "' is " + workflowRunStatus);
-            }
+                if (workflowRunStatus != WorkflowRunStatus.RUNNING) {
+                    throw new IllegalStateException("Cannot mark task run '" + taskId + "' ready because workflow run '" + workflowRunId + "' is " + workflowRunStatus);
+                }
 
-            try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                statement.setObject(1, UUID.fromString(workflowRunId));
-                statement.setString(2, taskId);
-                statement.setLong(3, expectedVersion);
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    statement.setObject(1, readyTime.atOffset(ZoneOffset.UTC));
+                    statement.setObject(2, UUID.fromString(workflowRunId));
+                    statement.setString(3, taskId);
+                    statement.setLong(4, expectedVersion);
 
-                try (ResultSet resultSet = statement.executeQuery()) {
-                    if (!(resultSet.next())) {
-                        connection.rollback();
+                    try (ResultSet resultSet = statement.executeQuery()) {
+                        if (!(resultSet.next())) {
+                            connection.rollback();
 
-                        if (!(taskRunExists(workflowRunId, taskId, connection))) {
-                            throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                            if (!(taskRunExists(workflowRunId, taskId, connection))) {
+                                throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                            }
+
+                            return Optional.empty();
                         }
 
-                        return Optional.empty();
+                        connection.commit();
+
+                        return Optional.of(mapTaskRunSnapshot(resultSet));
                     }
-
-                    connection.commit();
-
-                    return Optional.of(mapTaskRunSnapshot(resultSet));
-                } catch (Exception exception) {
-                    try {
-                        connection.rollback();
-                    } catch (SQLException rollbackException) {
-                        exception.addSuppressed(rollbackException);
-                    }
-
-                    throw exception;
                 }
-            }
+            } catch (Exception exception) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    exception.addSuppressed(rollbackException);
+                }
 
+                throw exception;
+            }
         } catch (SQLException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
         }
@@ -826,8 +800,6 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                 return Optional.of(mapTaskRunSnapshot(resultSet));
             }
-
-
         } catch (SQLException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
         }
@@ -910,9 +882,10 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             String taskId;
             long version;
+            Instant nextAttemptTime;
 
             try (PreparedStatement selectStatement = connection.prepareStatement(selectSql)) {
-                selectStatement.setObject(1, workflowRunId);
+                selectStatement.setObject(1, UUID.fromString(workflowRunId));
 
                 try (ResultSet selectResultSet = selectStatement.executeQuery()) {
                     if (!(selectResultSet.next())) {
@@ -927,7 +900,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                     taskId = selectResultSet.getString("task_id");
                     version = selectResultSet.getLong("version");
-                    Instant nextAttemptTime = selectResultSet.getObject("next_attempt_time", Instant.class);
+                    nextAttemptTime = selectResultSet.getObject("next_attempt_time", OffsetDateTime.class).toInstant();
 
                     if (nextAttemptTime == null) {
                         throw new IllegalStateException("Task in RETRY_WAIT has no next attempt time: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
@@ -950,11 +923,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             }
 
             try (PreparedStatement updateStatement = connection.prepareStatement(updateSql)) {
-                updateStatement.setObject(1, readyTime);
+                updateStatement.setObject(1, readyTime.atOffset(ZoneOffset.UTC));
                 updateStatement.setObject(2, UUID.fromString(workflowRunId));
                 updateStatement.setString(3, taskId);
                 updateStatement.setLong(4, version);
-                updateStatement.setObject(5, readyTime);
+                updateStatement.setObject(5, nextAttemptTime.atOffset(ZoneOffset.UTC));
 
                 try (ResultSet updateResultSet = updateStatement.executeQuery()) {
                     if (!(updateResultSet.next())) {
@@ -992,7 +965,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 UPDATE task_runs
                 SET
                     task_run_status = 'RUNNING',
-                    start_time = COALESCE(start_time, ?)
+                    attempt_count = attempt_count + 1,
+                    start_time = COALESCE(start_time, ?),
                     ready_time = NULL,
                     next_attempt_time = NULL,
                     version = version + 1
@@ -1029,12 +1003,26 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     task_id,
                     attempt_number,
                     start_time,
-                    worker_id(),
+                    worker_id,
                     lease_expiration_time,
                     task_attempt_status,
                     version
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'RUNNING', 0)
+                RETURNING
+                    attempt_id,
+                    workflow_run_id,
+                    task_id,
+                    attempt_number,
+                    task_attempt_status,
+                    start_time,
+                    completion_time,
+                    output,
+                    task_failure,
+                    cancellation_reason,
+                    worker_id,
+                    lease_expiration_time,
+                    version
                 """;
 
         try (Connection connection = dataSource.getConnection()) {
@@ -1044,6 +1032,10 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             String taskId = request.getTaskId();
             Instant startTime = request.getStartTime();
 
+            // This lock is important
+            // It is shared with cancelWorkflow
+            // cancelWorkflow is not safe to run if tryClaimTask could also be running
+            // because it cancels all attempts before all tasks, so a task cannot add an attempt mid cancellation without risking incomplete cancellation
             WorkflowRunSnapshot workflowRunSnapshot = getWorkflowRunForShare(workflowRunId, connection);
 
             if (workflowRunSnapshot == null) {
@@ -1059,7 +1051,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             TaskRunSnapshot taskRunSnapshot;
 
             try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
-                taskStatement.setObject(1, startTime);
+                taskStatement.setObject(1, startTime.atOffset(ZoneOffset.UTC));
                 taskStatement.setObject(2, UUID.fromString(workflowRunId));
                 taskStatement.setString(3, taskId);
                 taskStatement.setLong(4, request.getExpectedVersion());
@@ -1094,9 +1086,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 attemptStatement.setObject(2, UUID.fromString(workflowRunId));
                 attemptStatement.setString(3, taskId);
                 attemptStatement.setInt(4, taskRunSnapshot.getAttemptCount());
-                attemptStatement.setObject(5, startTime);
+                attemptStatement.setObject(5, startTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setString(6, request.getWorkerId());
-                attemptStatement.setObject(7, request.getLeaseExpirationTime());
+                attemptStatement.setObject(7, request.getLeaseExpirationTime().atOffset(ZoneOffset.UTC));
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -1168,7 +1160,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     a.start_time,
                     a.completion_time,
                     a.output,
-                    a.last_failure,
+                    a.task_failure,
                     a.cancellation_reason,
                     a.worker_id,
                     a.lease_expiration_time,
@@ -1181,11 +1173,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         ) {
             connection.setAutoCommit(false);
 
-            statement.setString(1, attemptId);
-            statement.setObject(2, clock.instant().plus(leaseDuration));
+            statement.setObject(1, clock.instant().plus(leaseDuration).atOffset(ZoneOffset.UTC));
+            statement.setObject(2, UUID.fromString(attemptId));
             statement.setLong(3, expectedVersion);
             statement.setString(4, workerId);
-            statement.setObject(5, clock.instant());
+            statement.setObject(5, clock.instant().atOffset(ZoneOffset.UTC));
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (resultSet.next()) {
@@ -1254,7 +1246,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     a.start_time AS a_start_time,
                     a.completion_time AS a_completion_time,
                     a.output AS a_output,
-                    a.last_failure AS a_last_failure,
+                    a.task_failure AS a_task_failure,
                     a.cancellation_reason AS a_cancellation_reason,
                     a.worker_id AS a_worker_id,
                     a.lease_expiration_time AS a_lease_expiration_time,
@@ -1277,8 +1269,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)
         ) {
-            statement.setObject(1, workflowRunId);
-            statement.setObject(2, clock.instant());
+            statement.setObject(1, UUID.fromString(workflowRunId));
+            statement.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!(resultSet.next())) {
@@ -1359,6 +1351,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 UPDATE task_attempts
                 SET version = version + 1
                 WHERE attempt_id = ?
+                    AND workflow_run_id = ?
+                    AND task_id = ?
                     AND task_attempt_status = 'RUNNING'
                     AND version = ?
                 RETURNING
@@ -1370,7 +1364,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -1384,7 +1378,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                 attemptStatement.setObject(1, UUID.fromString(attemptId));
-                attemptStatement.setLong(2, expectedTaskAttemptVersion);
+                attemptStatement.setObject(2, UUID.fromString(workflowRunId));
+                attemptStatement.setString(3, taskId);
+                attemptStatement.setLong(4, expectedTaskAttemptVersion);
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -1392,6 +1388,12 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                         if (!(taskAttemptExists(attemptId, connection))) {
                             throw new IllegalStateException("Task attempt '" + attemptId + "' in task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                        }
+
+                        TaskAttemptSnapshot failedTaskAttemptSnapshot = getTaskAttempt(attemptId, connection);
+
+                        if (!(failedTaskAttemptSnapshot.getWorkflowRunId().equals(workflowRunId)) || !(failedTaskAttemptSnapshot.getTaskId().equals(taskId))) {
+                            throw new IllegalStateException("Task attempt '" + attemptId + "' does not belong to task '" + taskId + "' in workflow run '" + workflowRunId + "'");
                         }
 
                         return Optional.empty();
@@ -1492,7 +1494,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -1505,7 +1507,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)
         ) {
-            statement.setObject(1, attemptId);
+            statement.setObject(1, UUID.fromString(attemptId));
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!(resultSet.next())) {
@@ -1537,7 +1539,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -1610,7 +1612,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 SET 
                     task_attempt_status = 'SUCCEEDED',
                     output = ?::jsonb,
-                    last_failure = NULL,
+                    task_failure = NULL,
                     completion_time = ?,
                     lease_expiration_time = NULL,
                     version = version + 1
@@ -1628,7 +1630,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -1689,11 +1691,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                 attemptStatement.setString(1, outputJsonString);
-                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setObject(3, UUID.fromString(attemptId));
                 attemptStatement.setLong(4, expectedTaskAttemptVersion);
                 attemptStatement.setString(5, workerId);
-                attemptStatement.setObject(6, clock.instant());
+                attemptStatement.setObject(6, clock.instant().atOffset(ZoneOffset.UTC));
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -1741,7 +1743,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
                 taskStatement.setString(1, outputJsonString);
-                taskStatement.setObject(2, completionTime);
+                taskStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 taskStatement.setObject(3, UUID.fromString(workflowRunId));
                 taskStatement.setString(4, taskId);
                 taskStatement.setLong(5, expectedTaskRunVersion);
@@ -1808,7 +1810,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)
         ) {
-            statement.setObject(1, workflowRunId);
+            statement.setObject(1, UUID.fromString(workflowRunId));
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!(resultSet.next())) {
@@ -1893,9 +1895,49 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         ) {
             connection.setAutoCommit(false);
 
+            try {
+                if (!(leaseExpirationTime.isAfter(claimTime))) {
+                    throw new IllegalArgumentException("Successor processing lease expiration time must be after the claim time: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+                }
+
+                TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
+
+                if (taskRunSnapshot == null) {
+                    throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                }
+
+                if (taskRunSnapshot.getVersion() != expectedVersion) {
+                    return Optional.empty();
+                }
+
+                if (taskRunSnapshot.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PENDING) {
+                    return Optional.empty();
+                }
+
+                if (taskRunSnapshot.getSchedulerId() != null) {
+                    throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PENDING successor processing is already claimed by a scheduler");
+                }
+
+                if (taskRunSnapshot.getSuccessorProcessingLeaseExpirationTime() != null) {
+                    throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PENDING successor processing already has a lease expiration time");
+                }
+
+                if (!(taskRunSnapshot.getTaskRunStatus().isTerminal())) {
+                    throw new IllegalStateException("Task successor processing status is PENDING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
+                }
+            } catch (Exception exception) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    exception.addSuppressed(rollbackException);
+                }
+
+                throw exception;
+            }
+
             statement.setString(1, schedulerId);
-            statement.setObject(2, leaseExpirationTime);
-            statement.setString(3, workflowRunId);
+            statement.setObject(2, leaseExpirationTime.atOffset(ZoneOffset.UTC));
+            statement.setObject(3, UUID.fromString(workflowRunId));
             statement.setString(4, taskId);
             statement.setLong(5, expectedVersion);
 
@@ -1903,23 +1945,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 if (!(resultSet.next())) {
                     connection.rollback();
 
-                    if (!(taskRunExists(workflowRunId, taskId, connection))) {
-                        throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
-                    }
-
                     return Optional.empty();
-                }
-
-                if (resultSet.getString("scheduler_id") != null) {
-                    throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PENDING successor processing is already claimed by a scheduler");
-                }
-
-                if (resultSet.getObject("successor_processing_lease_expiration_time", Instant.class) != null) {
-                    throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PENDING successor processing already has a lease expiration time");
-                }
-
-                if (!(TaskRunStatus.valueOf(resultSet.getString("task_run_status")).isTerminal())) {
-                    throw new IllegalStateException("Task successor processing status is PENDING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
                 }
 
                 connection.commit();
@@ -1992,36 +2018,56 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         ) {
             connection.setAutoCommit(false);
 
-            statement.setString(1, workflowRunId);
-            statement.setString(2, taskId);
-            statement.setLong(3, expectedVersion);
+            try {
+                TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
 
-            try (ResultSet resultSet = statement.executeQuery()) {
-                if (!(resultSet.next())) {
-                    connection.rollback();
+                if (taskRunSnapshot == null) {
+                    throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                }
 
-                    if (!(taskRunExists(workflowRunId, taskId, connection))) {
-                        throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
-                    }
-
+                if (taskRunSnapshot.getVersion() != expectedVersion) {
                     return Optional.empty();
                 }
 
-                if (!(TaskRunStatus.valueOf(resultSet.getString("task_run_status")).isTerminal())) {
+                if (taskRunSnapshot.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PROCESSING) {
+                    return Optional.empty();
+                }
+
+                if (!(taskRunSnapshot.getTaskRunStatus().isTerminal())) {
                     throw new IllegalStateException("Task successor processing status is PROCESSING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
                 }
 
-                if (resultSet.getString("scheduler_id") == null) {
+                if (taskRunSnapshot.getSchedulerId() == null) {
                     throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing does not have a scheduler id associated with it");
                 }
 
-                Instant successorProcessingLeaseExpirationTime = resultSet.getObject("successor_processing_lease_expiration_time", Instant.class);
+                Instant successorProcessingLeaseExpirationTime = taskRunSnapshot.getSuccessorProcessingLeaseExpirationTime();
 
                 if (successorProcessingLeaseExpirationTime == null) {
                     throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing has a null lease expiration time");
                 }
 
                 if (!(successorProcessingLeaseExpirationTime.isAfter(clock.instant()))) {
+                    connection.rollback();
+
+                    return Optional.empty();
+                }
+            } catch (Exception exception) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    exception.addSuppressed(rollbackException);
+                }
+
+                throw exception;
+            }
+
+            statement.setObject(1, UUID.fromString(workflowRunId));
+            statement.setString(2, taskId);
+            statement.setLong(3, expectedVersion);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
                     connection.rollback();
 
                     return Optional.empty();
@@ -2101,26 +2147,26 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         ) {
             connection.setAutoCommit(false);
 
-            statement.setString(1, workflowRunId);
-            statement.setString(2, taskId);
-            statement.setLong(3, expectedVersion);
+            try {
+                TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
 
-            try (ResultSet resultSet = statement.executeQuery()) {
-                if (!(resultSet.next())) {
-                    connection.rollback();
+                if (taskRunSnapshot == null) {
+                    throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                }
 
-                    if (!(taskRunExists(workflowRunId, taskId, connection))) {
-                        throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
-                    }
-
+                if (taskRunSnapshot.getVersion() != expectedVersion) {
                     return Optional.empty();
                 }
 
-                if (!(TaskRunStatus.valueOf(resultSet.getString("task_run_status")).isTerminal())) {
+                if (taskRunSnapshot.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PROCESSING) {
+                    return Optional.empty();
+                }
+
+                if (!(taskRunSnapshot.getTaskRunStatus().isTerminal())) {
                     throw new IllegalStateException("Task successor processing status is PROCESSING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
                 }
 
-                String currentSchedulerId = resultSet.getString("scheduler_id");
+                String currentSchedulerId = taskRunSnapshot.getSchedulerId();
 
                 if (currentSchedulerId == null) {
                     throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing does not have a scheduler id associated with it");
@@ -2132,13 +2178,33 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     return Optional.empty();
                 }
 
-                Instant successorProcessingLeaseExpirationTime = resultSet.getObject("successor_processing_lease_expiration_time", Instant.class);
+                Instant successorProcessingLeaseExpirationTime = taskRunSnapshot.getSuccessorProcessingLeaseExpirationTime();
 
                 if (successorProcessingLeaseExpirationTime == null) {
                     throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing has a null lease expiration time");
                 }
 
                 if (!(successorProcessingLeaseExpirationTime.isAfter(clock.instant()))) {
+                    connection.rollback();
+
+                    return Optional.empty();
+                }
+            } catch (Exception exception) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    exception.addSuppressed(rollbackException);
+                }
+
+                throw exception;
+            }
+
+            statement.setObject(1, UUID.fromString(workflowRunId));
+            statement.setString(2, taskId);
+            statement.setLong(3, expectedVersion);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
                     connection.rollback();
 
                     return Optional.empty();
@@ -2214,36 +2280,56 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         ) {
             connection.setAutoCommit(false);
 
-            statement.setString(1, workflowRunId);
-            statement.setString(2, taskId);
-            statement.setLong(3, expectedVersion);
+            try {
+                TaskRunSnapshot taskRunSnapshot = getTaskRunForUpdate(workflowRunId, taskId, connection);
 
-            try (ResultSet resultSet = statement.executeQuery()) {
-                if (!(resultSet.next())) {
-                    connection.rollback();
+                if (taskRunSnapshot == null) {
+                    throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
+                }
 
-                    if (!(taskRunExists(workflowRunId, taskId, connection))) {
-                        throw new IllegalStateException("Task run '" + taskId + "' in workflow run '" + workflowRunId + "' does not exist");
-                    }
-
+                if (taskRunSnapshot.getVersion() != expectedVersion) {
                     return Optional.empty();
                 }
 
-                if (!(TaskRunStatus.valueOf(resultSet.getString("task_run_status")).isTerminal())) {
+                if (taskRunSnapshot.getSuccessorProcessingStatus() != SuccessorProcessingStatus.PROCESSING) {
+                    return Optional.empty();
+                }
+
+                if (!(taskRunSnapshot.getTaskRunStatus().isTerminal())) {
                     throw new IllegalStateException("Task successor processing status is PROCESSING but task run status is not terminal: workflowRunId=" + workflowRunId + "; taskId=" + taskId);
                 }
 
-                if (resultSet.getString("scheduler_id") == null) {
+                if (taskRunSnapshot.getSchedulerId() == null) {
                     throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing does not have a scheduler id associated with it");
                 }
 
-                Instant successorProcessingLeaseExpirationTime = resultSet.getObject("successor_processing_lease_expiration_time", Instant.class);
+                Instant successorProcessingLeaseExpirationTime = taskRunSnapshot.getSuccessorProcessingLeaseExpirationTime();
 
                 if (successorProcessingLeaseExpirationTime == null) {
                     throw new IllegalStateException("Task '" + taskId + "' in workflow run '" + workflowRunId + "' with PROCESSING successor processing has a null lease expiration time");
                 }
 
                 if (successorProcessingLeaseExpirationTime.isAfter(clock.instant())) {
+                    connection.rollback();
+
+                    return Optional.empty();
+                }
+            } catch (Exception exception) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackException) {
+                    exception.addSuppressed(rollbackException);
+                }
+
+                throw exception;
+            }
+
+            statement.setObject(1, UUID.fromString(workflowRunId));
+            statement.setString(2, taskId);
+            statement.setLong(3, expectedVersion);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
                     connection.rollback();
 
                     return Optional.empty();
@@ -2305,7 +2391,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(sql)
         ) {
-            statement.setString(1, workflowRunId);
+            statement.setObject(1, UUID.fromString(workflowRunId));
+            statement.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!(resultSet.next())) {
@@ -2375,7 +2462,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -2444,11 +2531,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                 attemptStatement.setString(1, taskFailureJsonString);
-                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setObject(3, UUID.fromString(attemptId));
                 attemptStatement.setLong(4, expectedTaskAttemptVersion);
                 attemptStatement.setString(5, workerId);
-                attemptStatement.setObject(6, clock.instant());
+                attemptStatement.setObject(6, clock.instant().atOffset(ZoneOffset.UTC));
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -2496,7 +2583,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
                 taskStatement.setString(1, taskFailureJsonString);
-                taskStatement.setObject(2, nextAttemptTime);
+                taskStatement.setObject(2, nextAttemptTime.atOffset(ZoneOffset.UTC));
                 taskStatement.setObject(3, UUID.fromString(workflowRunId));
                 taskStatement.setString(4, taskId);
                 taskStatement.setLong(5, expectedTaskRunVersion);
@@ -2610,8 +2697,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             connection.setAutoCommit(false);
 
             statement.setString(1, taskFailureJsonString);
-            statement.setObject(2, completionTime);
-            statement.setString(3, workflowRunId);
+            statement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
+            statement.setObject(3, UUID.fromString(workflowRunId));
             statement.setString(4, taskId);
             statement.setLong(5, expectedVersion);
 
@@ -2691,7 +2778,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -2762,10 +2849,10 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                 attemptStatement.setString(1, taskFailureJsonString);
-                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setObject(3, UUID.fromString(attemptId));
                 attemptStatement.setLong(4, expectedTaskAttemptVersion);
-                attemptStatement.setObject(5, clock.instant());
+                attemptStatement.setObject(5, clock.instant().atOffset(ZoneOffset.UTC));
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -2815,7 +2902,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
                 taskStatement.setString(1, taskFailureJsonString);
-                taskStatement.setObject(2, nextAttemptTime);
+                taskStatement.setObject(2, nextAttemptTime.atOffset(ZoneOffset.UTC));
                 taskStatement.setObject(3, UUID.fromString(workflowRunId));
                 taskStatement.setString(4, taskId);
                 taskStatement.setLong(5, expectedTaskRunVersion);
@@ -2889,7 +2976,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -2962,10 +3049,10 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                 attemptStatement.setString(1, taskFailureJsonString);
-                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setObject(3, UUID.fromString(attemptId));
                 attemptStatement.setLong(4, expectedTaskAttemptVersion);
-                attemptStatement.setObject(5, clock.instant());
+                attemptStatement.setObject(5, clock.instant().atOffset(ZoneOffset.UTC));
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -3015,7 +3102,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
                 taskStatement.setString(1, taskFailureJsonString);
-                taskStatement.setObject(2, completionTime);
+                taskStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 taskStatement.setObject(3, UUID.fromString(workflowRunId));
                 taskStatement.setString(4, taskId);
                 taskStatement.setLong(5, expectedTaskRunVersion);
@@ -3108,8 +3195,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             connection.setAutoCommit(false);
 
             statement.setString(1, skipReason);
-            statement.setObject(2, completionTime);
-            statement.setString(3, workflowRunId);
+            statement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
+            statement.setObject(3, UUID.fromString(workflowRunId));
             statement.setString(4, taskId);
             statement.setLong(5, expectedVersion);
 
@@ -3206,8 +3293,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             connection.setAutoCommit(false);
 
             statement.setString(1, cancellationReason);
-            statement.setObject(2, completionTime);
-            statement.setString(3, workflowRunId);
+            statement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
+            statement.setObject(3, UUID.fromString(workflowRunId));
             statement.setString(4, taskId);
             statement.setLong(5, expectedVersion);
 
@@ -3288,7 +3375,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -3339,11 +3426,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                 attemptStatement.setString(1, cancellationReason);
-                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setObject(3, UUID.fromString(attemptId));
                 attemptStatement.setLong(4, expectedTaskAttemptVersion);
                 attemptStatement.setString(5, workerId);
-                attemptStatement.setObject(6, clock.instant());
+                attemptStatement.setObject(6, clock.instant().atOffset(ZoneOffset.UTC));
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -3391,7 +3478,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
                 taskStatement.setString(1, cancellationReason);
-                taskStatement.setObject(2, completionTime);
+                taskStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 taskStatement.setObject(3, UUID.fromString(workflowRunId));
                 taskStatement.setString(4, taskId);
                 taskStatement.setLong(5, expectedTaskRunVersion);
@@ -3464,7 +3551,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -3511,7 +3598,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             TaskAttemptSnapshot taskAttemptSnapshot;
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
-                attemptStatement.setObject(1, completionTime);
+                attemptStatement.setObject(1, completionTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setObject(2, UUID.fromString(attemptId));
                 attemptStatement.setLong(3, expectedTaskAttemptVersion);
                 attemptStatement.setString(4, workerId);
@@ -3626,13 +3713,22 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 WHERE workflow_run_id = ?
                     AND workflow_run_status = 'RUNNING'
                     AND version = ?
-                RETURNING ...;
+                RETURNING
+                    workflow_run_id,
+                    compiled_workflow_id,
+                    workflow_run_status,
+                    creation_time,
+                    start_time,
+                    completion_time,
+                    cancellation_reason,
+                    version
                 """;
 
         try (Connection connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
 
             // I get it here even though I could do it in the update later just because I am going to do so much work between now and then
+            // It also locks the workflow run and prevents cancelWorkflow from competing with it
             WorkflowRunSnapshot workflowRunSnapshot = getWorkflowRunForUpdate(workflowRunId, connection);
 
             if (workflowRunSnapshot == null) {
@@ -3640,10 +3736,14 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             }
 
             if (workflowRunSnapshot.getVersion() != expectedVersion) {
+                connection.rollback();
+
                 return WorkflowCompletionResult.conflict();
             }
 
             if (workflowRunSnapshot.getWorkflowRunStatus() != WorkflowRunStatus.RUNNING) {
+                connection.rollback();
+
                 return WorkflowCompletionResult.conflict();
             }
 
@@ -3681,6 +3781,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                         if (successorStatus == SuccessorProcessingStatus.PENDING || successorStatus == SuccessorProcessingStatus.PROCESSING) {
                             connection.rollback();
+
                             return WorkflowCompletionResult.notReady(workflowRunSnapshot);
                         }
                     }
@@ -3709,7 +3810,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement workflowStatement = connection.prepareStatement(workflowSql)) {
                 workflowStatement.setString(1, terminalStatus.toString());
-                workflowStatement.setObject(2, currentTime);
+                workflowStatement.setObject(2, currentTime.atOffset(ZoneOffset.UTC));
                 workflowStatement.setString(3, cancellationReason);
                 workflowStatement.setObject(4, UUID.fromString(workflowRunId));
                 workflowStatement.setLong(5, expectedVersion);
@@ -3806,7 +3907,10 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             connection.setAutoCommit(false);
 
             try {
-                // I get it here even though I could do it in the update later just because I am going to do so much work between now and then
+                // I get it here even though I could do it in the update later just because I am going to do so much work between now and then.
+                // It also locks the workflow and prevents tryClaimTask and tryCompleteWorkflow from competing with it.
+                // If tryClaimTask could claim another task, then tasks would have to be done before attempts,
+                // but that is generally not preferable because other methods do attempts first and then tasks, and I don't want to introduce any problems where locks cause the program to stall.
                 WorkflowRunSnapshot workflowRunSnapshot = getWorkflowRunForUpdate(workflowRunId, connection);
 
                 if (workflowRunSnapshot == null) {
@@ -3821,7 +3925,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                 try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                     attemptStatement.setString(1, cancellationReason);
-                    attemptStatement.setObject(2, completionTime);
+                    attemptStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                     attemptStatement.setObject(3, UUID.fromString(workflowRunId));
 
                     attemptStatement.executeUpdate();
@@ -3829,7 +3933,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                 try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
                     taskStatement.setString(1, cancellationReason);
-                    taskStatement.setObject(2, completionTime);
+                    taskStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                     taskStatement.setObject(3, UUID.fromString(workflowRunId));
 
                     taskStatement.executeUpdate();
@@ -3837,8 +3941,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
                 try (PreparedStatement workflowStatement = connection.prepareStatement(workflowSql)) {
                     workflowStatement.setString(1, cancellationReason);
-                    workflowStatement.setObject(2, completionTime);
-                    workflowStatement.setObject(4, UUID.fromString(workflowRunId));
+                    workflowStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
+                    workflowStatement.setObject(3, UUID.fromString(workflowRunId));
 
                     try (ResultSet workflowResultSet = workflowStatement.executeQuery()) {
                         if (!(workflowResultSet.next())) {
@@ -3914,7 +4018,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     output,
-                    last_failure,
+                    task_failure,
                     cancellation_reason,
                     worker_id,
                     lease_expiration_time,
@@ -3985,11 +4089,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             try (PreparedStatement attemptStatement = connection.prepareStatement(attemptSql)) {
                 attemptStatement.setString(1, taskFailureJsonString);
-                attemptStatement.setObject(2, completionTime);
+                attemptStatement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
                 attemptStatement.setObject(3, UUID.fromString(attemptId));
                 attemptStatement.setLong(4, expectedTaskAttemptVersion);
                 attemptStatement.setString(5, workerId);
-                attemptStatement.setObject(6, clock.instant());
+                attemptStatement.setObject(6, clock.instant().atOffset(ZoneOffset.UTC));
 
                 try (ResultSet attemptResultSet = attemptStatement.executeQuery()) {
                     if (!(attemptResultSet.next())) {
@@ -4038,7 +4142,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             try (PreparedStatement taskStatement = connection.prepareStatement(taskSql)) {
                 taskStatement.setString(1, terminalTaskStatus.toString());
                 taskStatement.setString(2, taskFailureJsonString);
-                taskStatement.setObject(3, completionTime);
+                taskStatement.setObject(3, completionTime.atOffset(ZoneOffset.UTC));
                 taskStatement.setObject(4, UUID.fromString(workflowRunId));
                 taskStatement.setString(5, taskId);
                 taskStatement.setLong(6, expectedTaskRunVersion);
@@ -4243,7 +4347,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 start_time,
                 completion_time,
                 output,
-                last_failure,
+                task_failure,
                 cancellation_reason,
                 worker_id,
                 lease_expiration_time,
@@ -4279,7 +4383,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 start_time,
                 completion_time,
                 output,
-                last_failure,
+                task_failure,
                 cancellation_reason,
                 worker_id,
                 lease_expiration_time,
@@ -4367,7 +4471,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 """;
 
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
-            statement.setObject(1, attemptId);
+            statement.setObject(1, UUID.fromString(attemptId));
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 return resultSet.next();
@@ -4501,31 +4605,43 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 resultSet.getString("workflow_id"),
                 resultSet.getString("compiled_workflow_hash"),
                 compiledWorkflow,
-                resultSet.getObject("creation_time", Instant.class)
+                resultSet.getObject("creation_time", OffsetDateTime.class).toInstant()
         );
     }
 
     private WorkflowRunSnapshot mapWorkflowRunSnapshot(ResultSet resultSet) throws SQLException {
+        OffsetDateTime startTimeOffsetDateTime = resultSet.getObject("start_time", OffsetDateTime.class);
+        OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject("completion_time", OffsetDateTime.class);
+
+        Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
+        Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
+
         return new WorkflowRunSnapshot(
                 resultSet.getObject("workflow_run_id", UUID.class).toString(),
                 resultSet.getObject("compiled_workflow_id", UUID.class).toString(),
                 WorkflowRunStatus.valueOf(resultSet.getString("workflow_run_status")),
-                resultSet.getObject("creation_time", Instant.class),
-                resultSet.getObject("start_time", Instant.class),
-                resultSet.getObject("completion_time", Instant.class),
+                resultSet.getObject("creation_time", OffsetDateTime.class).toInstant(),
+                startTime,
+                completionTime,
                 resultSet.getString("cancellation_reason"),
                 resultSet.getLong("version")
         );
     }
 
     private WorkflowRunSnapshot mapWorkflowRunSnapshot(ResultSet resultSet, String prefix) throws SQLException {
+        OffsetDateTime startTimeOffsetDateTime = resultSet.getObject(prefix + "start_time", OffsetDateTime.class);
+        OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject(prefix + "completion_time", OffsetDateTime.class);
+
+        Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
+        Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
+
         return new WorkflowRunSnapshot(
                 resultSet.getObject(prefix + "workflow_run_id", UUID.class).toString(),
                 resultSet.getObject(prefix + "compiled_workflow_id", UUID.class).toString(),
                 WorkflowRunStatus.valueOf(resultSet.getString(prefix + "workflow_run_status")),
-                resultSet.getObject(prefix + "creation_time", Instant.class),
-                resultSet.getObject(prefix + "start_time", Instant.class),
-                resultSet.getObject(prefix + "completion_time", Instant.class),
+                resultSet.getObject(prefix + "creation_time", OffsetDateTime.class).toInstant(),
+                startTime,
+                completionTime,
                 resultSet.getString(prefix + "cancellation_reason"),
                 resultSet.getLong(prefix + "version")
         );
@@ -4538,25 +4654,44 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
         Map<String, Object> resolvedInput;
         Map<String, Object> output;
-        TaskFailureJson taskFailureJson;
+        TaskFailureJson lastFailureJson;
 
         try {
-            resolvedInput = objectMapper.readValue(resolvedInputJsonString, new TypeReference<Map<String, Object>>() {});
-            output = objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
-            taskFailureJson = objectMapper.readValue(lastFailureJsonString, TaskFailureJson.class);
+
+            resolvedInput = resolvedInputJsonString == null ? null : objectMapper.readValue(resolvedInputJsonString, new TypeReference<Map<String, Object>>() {});
+            output = outputJsonString == null ? null : objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
+            lastFailureJson = lastFailureJsonString == null ? null : objectMapper.readValue(lastFailureJsonString, TaskFailureJson.class);
         } catch (JsonProcessingException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
         }
 
-        TaskFailure lastFailure = new TaskFailure(
-                taskFailureJson.type,
-                taskFailureJson.phase,
-                taskFailureJson.retryability,
-                taskFailureJson.code,
-                taskFailureJson.message,
-                taskFailureJson.exception_type,
-                taskFailureJson.details
-        );
+        TaskFailure lastFailure;
+
+        if (lastFailureJson != null) {
+            lastFailure = new TaskFailure(
+                    lastFailureJson.type,
+                    lastFailureJson.phase,
+                    lastFailureJson.retryability,
+                    lastFailureJson.code,
+                    lastFailureJson.message,
+                    lastFailureJson.exception_type,
+                    lastFailureJson.details
+            );
+        } else {
+            lastFailure = null;
+        }
+
+        OffsetDateTime successorProcessingLeaseExpirationTimeOffsetDateTime = resultSet.getObject("successor_processing_lease_expiration_time", OffsetDateTime.class);
+        OffsetDateTime nextAttemptTimeOffsetDateTime = resultSet.getObject("next_attempt_time", OffsetDateTime.class);
+        OffsetDateTime readyTimeOffsetDateTime = resultSet.getObject("ready_time", OffsetDateTime.class);
+        OffsetDateTime startTimeOffsetDateTime = resultSet.getObject("start_time", OffsetDateTime.class);
+        OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject("completion_time", OffsetDateTime.class);
+
+        Instant successorProcessingLeaseExpirationTime = successorProcessingLeaseExpirationTimeOffsetDateTime == null ? null : successorProcessingLeaseExpirationTimeOffsetDateTime.toInstant();
+        Instant nextAttemptTime = nextAttemptTimeOffsetDateTime == null ? null : nextAttemptTimeOffsetDateTime.toInstant();
+        Instant readyTime = readyTimeOffsetDateTime == null ? null : readyTimeOffsetDateTime.toInstant();
+        Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
+        Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
 
         return new TaskRunSnapshot(
                 resultSet.getObject("workflow_run_id", UUID.class).toString(),
@@ -4569,12 +4704,12 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 output,
                 lastFailure,
                 resultSet.getString("scheduler_id"),
-                resultSet.getObject("successor_processing_lease_expiration_time", Instant.class),
-                resultSet.getObject("next_attempt_time", Instant.class),
-                resultSet.getObject("creation_time", Instant.class),
-                resultSet.getObject("ready_time", Instant.class),
-                resultSet.getObject("start_time", Instant.class),
-                resultSet.getObject("completion_time", Instant.class),
+                successorProcessingLeaseExpirationTime,
+                nextAttemptTime,
+                resultSet.getObject("creation_time", OffsetDateTime.class).toInstant(),
+                readyTime,
+                startTime,
+                completionTime,
                 resultSet.getString("cancellation_reason"),
                 resultSet.getString("skip_reason"),
                 resultSet.getLong("version")
@@ -4582,31 +4717,50 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     private TaskRunSnapshot mapTaskRunSnapshot(ResultSet resultSet, String prefix) throws SQLException {
-        String resolvedInputJsonString = resultSet.getString("resolved_input");
+        String resolvedInputJsonString = resultSet.getString(prefix + "resolved_input");
         String outputJsonString = resultSet.getString(prefix + "output");
         String lastFailureJsonString = resultSet.getString(prefix + "last_failure");
 
         Map<String, Object> resolvedInput;
         Map<String, Object> output;
-        TaskFailureJson taskFailureJson;
+        TaskFailureJson lastFailureJson;
 
         try {
-            resolvedInput = objectMapper.readValue(resolvedInputJsonString, new TypeReference<Map<String, Object>>() {});
-            output = objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
-            taskFailureJson = objectMapper.readValue(lastFailureJsonString, TaskFailureJson.class);
+
+            resolvedInput = resolvedInputJsonString == null ? null : objectMapper.readValue(resolvedInputJsonString, new TypeReference<Map<String, Object>>() {});
+            output = outputJsonString == null ? null : objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
+            lastFailureJson = lastFailureJsonString == null ? null : objectMapper.readValue(lastFailureJsonString, TaskFailureJson.class);
         } catch (JsonProcessingException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
         }
 
-        TaskFailure lastFailure = new TaskFailure(
-                taskFailureJson.type,
-                taskFailureJson.phase,
-                taskFailureJson.retryability,
-                taskFailureJson.code,
-                taskFailureJson.message,
-                taskFailureJson.exception_type,
-                taskFailureJson.details
-        );
+        TaskFailure lastFailure;
+
+        if (lastFailureJson != null) {
+            lastFailure = new TaskFailure(
+                    lastFailureJson.type,
+                    lastFailureJson.phase,
+                    lastFailureJson.retryability,
+                    lastFailureJson.code,
+                    lastFailureJson.message,
+                    lastFailureJson.exception_type,
+                    lastFailureJson.details
+            );
+        } else {
+            lastFailure = null;
+        }
+
+        OffsetDateTime successorProcessingLeaseExpirationTimeOffsetDateTime = resultSet.getObject(prefix + "successor_processing_lease_expiration_time", OffsetDateTime.class);
+        OffsetDateTime nextAttemptTimeOffsetDateTime = resultSet.getObject(prefix + "next_attempt_time", OffsetDateTime.class);
+        OffsetDateTime readyTimeOffsetDateTime = resultSet.getObject(prefix + "ready_time", OffsetDateTime.class);
+        OffsetDateTime startTimeOffsetDateTime = resultSet.getObject(prefix + "start_time", OffsetDateTime.class);
+        OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject(prefix + "completion_time", OffsetDateTime.class);
+
+        Instant successorProcessingLeaseExpirationTime = successorProcessingLeaseExpirationTimeOffsetDateTime == null ? null : successorProcessingLeaseExpirationTimeOffsetDateTime.toInstant();
+        Instant nextAttemptTime = nextAttemptTimeOffsetDateTime == null ? null : nextAttemptTimeOffsetDateTime.toInstant();
+        Instant readyTime = readyTimeOffsetDateTime == null ? null : readyTimeOffsetDateTime.toInstant();
+        Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
+        Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
 
         return new TaskRunSnapshot(
                 resultSet.getObject(prefix + "workflow_run_id", UUID.class).toString(),
@@ -4619,12 +4773,12 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 output,
                 lastFailure,
                 resultSet.getString(prefix + "scheduler_id"),
-                resultSet.getObject(prefix + "successor_processing_lease_expiration_time", Instant.class),
-                resultSet.getObject(prefix + "next_attempt_time", Instant.class),
-                resultSet.getObject(prefix + "creation_time", Instant.class),
-                resultSet.getObject(prefix + "ready_time", Instant.class),
-                resultSet.getObject(prefix + "start_time", Instant.class),
-                resultSet.getObject(prefix + "completion_time", Instant.class),
+                successorProcessingLeaseExpirationTime,
+                nextAttemptTime,
+                resultSet.getObject(prefix + "creation_time", OffsetDateTime.class).toInstant(),
+                readyTime,
+                startTime,
+                completionTime,
                 resultSet.getString(prefix + "cancellation_reason"),
                 resultSet.getString(prefix + "skip_reason"),
                 resultSet.getLong(prefix + "version")
@@ -4633,27 +4787,41 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
     private TaskAttemptSnapshot mapTaskAttemptSnapshot(ResultSet resultSet) throws SQLException {
         String outputJsonString = resultSet.getString("output");
-        String lastFailureJsonString = resultSet.getString("last_failure");
+        String taskFailureJsonString = resultSet.getString("task_failure");
 
         Map<String, Object> output;
         TaskFailureJson taskFailureJson;
 
         try {
-            output = objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
-            taskFailureJson = objectMapper.readValue(lastFailureJsonString, TaskFailureJson.class);
+            output = outputJsonString == null ? null : objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
+            taskFailureJson = taskFailureJsonString == null ? null : objectMapper.readValue(taskFailureJsonString, TaskFailureJson.class);
         } catch (JsonProcessingException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
         }
 
-        TaskFailure lastFailure = new TaskFailure(
-                taskFailureJson.type,
-                taskFailureJson.phase,
-                taskFailureJson.retryability,
-                taskFailureJson.code,
-                taskFailureJson.message,
-                taskFailureJson.exception_type,
-                taskFailureJson.details
-        );
+        TaskFailure taskFailure;
+
+        if (taskFailureJson != null) {
+            taskFailure = new TaskFailure(
+                    taskFailureJson.type,
+                    taskFailureJson.phase,
+                    taskFailureJson.retryability,
+                    taskFailureJson.code,
+                    taskFailureJson.message,
+                    taskFailureJson.exception_type,
+                    taskFailureJson.details
+            );
+        } else {
+            taskFailure = null;
+        }
+
+        OffsetDateTime startTimeOffsetDateTime = resultSet.getObject("start_time", OffsetDateTime.class);
+        OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject("completion_time", OffsetDateTime.class);
+        OffsetDateTime leaseExpirationTimeOffsetDateTime = resultSet.getObject("lease_expiration_time", OffsetDateTime.class);
+
+        Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
+        Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
+        Instant leaseExpirationTime = leaseExpirationTimeOffsetDateTime == null ? null : leaseExpirationTimeOffsetDateTime.toInstant();
 
         return new TaskAttemptSnapshot(
                 resultSet.getString("attempt_id"),
@@ -4661,40 +4829,54 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 resultSet.getString("task_id"),
                 resultSet.getInt("attempt_number"),
                 TaskAttemptStatus.valueOf(resultSet.getString("task_attempt_status")),
-                resultSet.getObject("start_time", Instant.class),
-                resultSet.getObject("completion_time", Instant.class),
+                startTime,
+                completionTime,
                 output,
-                lastFailure,
+                taskFailure,
                 resultSet.getString("cancellation_reason"),
                 resultSet.getString("worker_id"),
-                resultSet.getObject("lease_expiration_time", Instant.class),
+                leaseExpirationTime,
                 resultSet.getLong("version")
         );
     }
 
     private TaskAttemptSnapshot mapTaskAttemptSnapshot(ResultSet resultSet, String prefix) throws SQLException {
         String outputJsonString = resultSet.getString(prefix + "output");
-        String lastFailureJsonString = resultSet.getString(prefix + "last_failure");
+        String taskFailureJsonString = resultSet.getString(prefix + "task_failure");
 
         Map<String, Object> output;
         TaskFailureJson taskFailureJson;
 
         try {
-            output = objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
-            taskFailureJson = objectMapper.readValue(lastFailureJsonString, TaskFailureJson.class);
+            output = outputJsonString == null ? null : objectMapper.readValue(outputJsonString, new TypeReference<Map<String, Object>>() {});
+            taskFailureJson = taskFailureJsonString == null ? null : objectMapper.readValue(taskFailureJsonString, TaskFailureJson.class);
         } catch (JsonProcessingException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
         }
 
-        TaskFailure lastFailure = new TaskFailure(
-                taskFailureJson.type,
-                taskFailureJson.phase,
-                taskFailureJson.retryability,
-                taskFailureJson.code,
-                taskFailureJson.message,
-                taskFailureJson.exception_type,
-                taskFailureJson.details
-        );
+        TaskFailure taskFailure;
+
+        if (taskFailureJson != null) {
+            taskFailure = new TaskFailure(
+                    taskFailureJson.type,
+                    taskFailureJson.phase,
+                    taskFailureJson.retryability,
+                    taskFailureJson.code,
+                    taskFailureJson.message,
+                    taskFailureJson.exception_type,
+                    taskFailureJson.details
+            );
+        } else {
+            taskFailure = null;
+        }
+
+        OffsetDateTime startTimeOffsetDateTime = resultSet.getObject(prefix + "start_time", OffsetDateTime.class);
+        OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject(prefix + "completion_time", OffsetDateTime.class);
+        OffsetDateTime leaseExpirationTimeOffsetDateTime = resultSet.getObject(prefix + "lease_expiration_time", OffsetDateTime.class);
+
+        Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
+        Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
+        Instant leaseExpirationTime = leaseExpirationTimeOffsetDateTime == null ? null : leaseExpirationTimeOffsetDateTime.toInstant();
 
         return new TaskAttemptSnapshot(
                 resultSet.getString(prefix + "attempt_id"),
@@ -4702,13 +4884,13 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 resultSet.getString(prefix + "task_id"),
                 resultSet.getInt(prefix + "attempt_number"),
                 TaskAttemptStatus.valueOf(resultSet.getString(prefix + "task_attempt_status")),
-                resultSet.getObject(prefix + "start_time", Instant.class),
-                resultSet.getObject(prefix + "completion_time", Instant.class),
+                startTime,
+                completionTime,
                 output,
-                lastFailure,
+                taskFailure,
                 resultSet.getString(prefix + "cancellation_reason"),
                 resultSet.getString(prefix + "worker_id"),
-                resultSet.getObject(prefix + "lease_expiration_time", Instant.class),
+                leaseExpirationTime,
                 resultSet.getLong(prefix + "version")
         );
     }

@@ -8,4 +8,6 @@ public class OutputReferenceTemplatePartJson implements TemplatePartJson {
     public OutputReferenceTemplatePartJson(OutputReferenceJson outputReferenceJson) {
         this.outputReferenceJson = outputReferenceJson;
     }
+
+    public OutputReferenceTemplatePartJson() {}
 }

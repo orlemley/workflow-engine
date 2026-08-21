@@ -518,7 +518,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 if (
                         taskRun.getVersion() != retryWaitEntry.getVersion()
                         || taskRun.getTaskRunStatus() != TaskRunStatus.RETRY_WAIT
-                        || taskRun.getNextAttemptTime() != retryWaitEntry.getNextAttemptTime()
+                        || !(taskRun.getNextAttemptTime().equals(retryWaitEntry.getNextAttemptTime()))
                 ) {
                     retryWaitEntries.poll();
 
@@ -841,6 +841,10 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             if (taskAttempt == null) {
                 throw new IllegalStateException("Mutable task attempt cannot be null: " + attemptId);
+            }
+
+            if (!(taskAttempt.getWorkflowRunId().equals(workflowRunId)) || !(taskAttempt.getTaskId().equals(taskId))) {
+                throw new IllegalStateException("Mutable task attempt '" + attemptId + "' does not belong to task '" + taskId + "' in workflow run '" + workflowRunId + "'");
             }
 
             MutableTaskRun taskRun = taskRuns.get(new TaskRunKey(workflowRunId, taskId));
@@ -1514,7 +1518,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             long taskRunVersion = taskRun.getVersion();
 
             if (taskRunVersion != expectedTaskRunVersion) {
-                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED for retry *because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
+                return Optional.empty();
             }
 
             taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);
@@ -2392,7 +2396,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             long taskRunVersion = taskRun.getVersion();
 
             if (taskRunVersion != expectedTaskRunVersion) {
-                throw new IllegalStateException("Cannot mark attempt '" + attemptId + "' FAILED because task '" + taskId + "' in workflow run '" + workflowRunId + "' has version " + taskRunVersion + " when its expected version was " + expectedTaskRunVersion);
+                return Optional.empty();
             }
 
             taskAttempt.setTaskAttemptStatus(TaskAttemptStatus.FAILED);

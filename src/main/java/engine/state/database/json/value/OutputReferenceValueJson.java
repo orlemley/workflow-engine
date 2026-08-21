@@ -8,4 +8,6 @@ public class OutputReferenceValueJson implements CompiledValueJson {
     public OutputReferenceValueJson(OutputReferenceJson outputReferenceJson) {
         this.outputReferenceJson = outputReferenceJson;
     }
+
+    public OutputReferenceValueJson() {}
 }

@@ -24,4 +24,6 @@ public class TaskFailureJson {
         this.exception_type = exception_type;
         this.details = details;
     }
+
+    public TaskFailureJson() {}
 }

@@ -12,4 +12,6 @@ public class RetryPolicyJson {
         this.maxAttempts = maxAttempts;
         this.initialDelayMs = initialDelayMs;
     }
+
+    public RetryPolicyJson() {}
 }

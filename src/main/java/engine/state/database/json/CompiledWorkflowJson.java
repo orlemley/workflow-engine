@@ -22,4 +22,6 @@ public class CompiledWorkflowJson {
         this.rootTaskIds = rootTaskIds;
         this.topologicalOrder = topologicalOrder;
     }
+
+    public CompiledWorkflowJson() {}
 }

@@ -6,4 +6,6 @@ public class LiteralValueJson implements CompiledValueJson {
     public LiteralValueJson(Object value) {
         this.value = value;
     }
+
+    public LiteralValueJson() {}
 }

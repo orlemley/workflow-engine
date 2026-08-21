@@ -8,4 +8,6 @@ public class ListValueJson implements CompiledValueJson {
     public ListValueJson(List<CompiledValueJson> values) {
         this.values = values;
     }
+
+    public ListValueJson() {}
 }

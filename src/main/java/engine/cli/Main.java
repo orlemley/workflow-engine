@@ -49,7 +49,13 @@ public class Main {
 
         WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
 
-        WorkflowEngineBuilder workflowEngineBuilder = new WorkflowEngineBuilder();
+        WorkflowEngineBuilder workflowEngineBuilder = new WorkflowEngineBuilder().withExecutionStateManager(
+                new InMemoryExecutionStateManager(
+                        Clock.systemUTC(),
+                        new CompiledWorkflowHasher()
+                )
+        );
+
         WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine();
 
         String workflowRunId = workflowEngine.submitWorkflow(workflowDefinition);
@@ -81,7 +87,13 @@ public class Main {
 
         WorkflowDefinition workflowDefinition = workflowJsonLoader.loadFromFile(workflowPath);
 
-        WorkflowEngineBuilder workflowEngineBuilder = new WorkflowEngineBuilder();
+        WorkflowEngineBuilder workflowEngineBuilder = new WorkflowEngineBuilder().withExecutionStateManager(
+                new InMemoryExecutionStateManager(
+                        Clock.systemUTC(),
+                        new CompiledWorkflowHasher()
+                )
+        );
+
         WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine();
 
         workflowEngine.compile(workflowDefinition);

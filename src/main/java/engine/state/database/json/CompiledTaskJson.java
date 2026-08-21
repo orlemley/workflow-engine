@@ -12,4 +12,6 @@ public class CompiledTaskJson {
         this.compiledTaskInputJson = compiledTaskInputJson;
         this.retryPolicyJson = retryPolicyJson;
     }
+
+    public CompiledTaskJson() {}
 }

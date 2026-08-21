@@ -8,4 +8,6 @@ public class OutputReferenceJson {
         this.taskId = taskId;
         this.outputName = outputName;
     }
+
+    public OutputReferenceJson() {}
 }

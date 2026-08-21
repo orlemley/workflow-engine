@@ -8,4 +8,6 @@ public class DependencyJson {
         this.prerequisiteTaskId = prerequisiteTaskId;
         this.dependentTaskId = dependentTaskId;
     }
+
+    public DependencyJson() {}
 }

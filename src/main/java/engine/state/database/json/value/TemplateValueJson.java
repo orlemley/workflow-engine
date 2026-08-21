@@ -8,4 +8,6 @@ public class TemplateValueJson implements CompiledValueJson {
     public TemplateValueJson(List<TemplatePartJson> templatePartJsons) {
         this.templatePartJsons = templatePartJsons;
     }
+
+    public TemplateValueJson() {}
 }

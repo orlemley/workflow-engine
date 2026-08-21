@@ -6,4 +6,6 @@ public class StringTemplatePartJson implements TemplatePartJson {
     public StringTemplatePartJson(String text) {
         this.text = text;
     }
+
+    public StringTemplatePartJson() {}
 }

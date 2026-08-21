@@ -201,6 +201,7 @@ class TaskSchedulerTest {
         when(readyTaskRun.getTaskId()).thenReturn("task-1");
         when(readyTaskRun.getVersion()).thenReturn(2L);
         when(claimedTaskRun.getTaskId()).thenReturn("task-1");
+        when(claimedTaskRun.getVersion()).thenReturn(3L);
         when(taskAttempt.getAttemptId()).thenReturn("attempt-1");
         when(taskAttempt.getWorkerId()).thenReturn("worker-1");
         when(taskAttempt.getVersion()).thenReturn(3L);
@@ -229,7 +230,7 @@ class TaskSchedulerTest {
 
         scheduler.advanceWorkflow("workflow-run-1");
 
-        verify(stateManager).tryReleaseUndispatchedAttempt("attempt-1", "worker-1", currentTime, 3L);
+        verify(stateManager).tryReleaseUndispatchedAttempt("attempt-1", "worker-1", currentTime, 3L, 3L);
     }
 
     @Test

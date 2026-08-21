@@ -8,4 +8,6 @@ public class TaskTypeJson {
         this.name = name;
         this.version = version;
     }
+
+    public TaskTypeJson() {}
 }
