@@ -1,17 +1,20 @@
 package engine.execution;
 
+import engine.compilation.CompiledTask;
+import engine.compilation.CompiledTaskCondition;
+import engine.compilation.CompiledWorkflow;
+import engine.policy.RetryDelayCalculator;
+import engine.policy.RetryPolicy;
+import engine.policy.TaskLeasePolicy;
+import engine.resolution.TaskInputResolver;
+import engine.state.*;
+import engine.task.ConditionOperator;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.RejectedExecutionException;
-
-import engine.compilation.CompiledTask;
-import engine.compilation.CompiledWorkflow;
-import engine.policy.RetryDelayCalculator;
-import engine.policy.RetryPolicy;
-import engine.policy.TaskLeasePolicy;
-import engine.state.*;
 
 public class TaskScheduler {
     private final Clock clock;
@@ -19,11 +22,13 @@ public class TaskScheduler {
     private final TaskLeasePolicy attemptLeasePolicy;
     private final TaskLeasePolicy successorProcessingLeasePolicy;
     private final RetryDelayCalculator retryDelayCalculator;
+    private final ConditionEvaluator conditionEvaluator;
+    private final TaskInputResolver taskInputResolver;
     private final ExecutionStateManager stateManager;
     private final WorkflowWakeUpService workflowWakeUpService;
     private final TaskDispatcher taskDispatcher;
 
-    public TaskScheduler(Clock clock, String schedulerId, TaskLeasePolicy attemptLeasePolicy, TaskLeasePolicy successorProcessingLeasePolicy, RetryDelayCalculator retryDelayCalculator, ExecutionStateManager stateManager, WorkflowWakeUpService workflowWakeUpService, TaskDispatcher taskDispatcher) {
+    public TaskScheduler(Clock clock, String schedulerId, TaskLeasePolicy attemptLeasePolicy, TaskLeasePolicy successorProcessingLeasePolicy, RetryDelayCalculator retryDelayCalculator,ConditionEvaluator conditionEvaluator, TaskInputResolver taskInputResolver, ExecutionStateManager stateManager, WorkflowWakeUpService workflowWakeUpService, TaskDispatcher taskDispatcher) {
         if (clock == null) {
             throw new IllegalArgumentException("Clock cannot be null");
         }
@@ -44,6 +49,14 @@ public class TaskScheduler {
             throw new IllegalArgumentException("Retry delay calculator cannot be null");
         }
 
+        if (conditionEvaluator == null) {
+            throw new IllegalArgumentException("Condition evaluator cannot be null");
+        }
+
+        if (taskInputResolver == null) {
+            throw new IllegalArgumentException("Task input resolver cannot be null");
+        }
+
         if (stateManager == null) {
             throw new IllegalArgumentException("Execution state manager cannot be null");
         }
@@ -61,6 +74,8 @@ public class TaskScheduler {
         this.attemptLeasePolicy = attemptLeasePolicy;
         this.successorProcessingLeasePolicy = successorProcessingLeasePolicy;
         this.retryDelayCalculator = retryDelayCalculator;
+        this.conditionEvaluator = conditionEvaluator;
+        this.taskInputResolver = taskInputResolver;
         this.stateManager = stateManager;
         this.workflowWakeUpService = workflowWakeUpService;
         this.taskDispatcher = taskDispatcher;
@@ -149,7 +164,7 @@ public class TaskScheduler {
             WorkflowRunStatus workflowRunStatus = workflowRun.getWorkflowRunStatus();
 
             if (workflowRunStatus == WorkflowRunStatus.CREATED) {
-                Optional<WorkflowRunSnapshot> optionalWorkflowRun = stateManager.tryStartWorkflowRun(workflowRunId, compiledWorkflow.getRootTaskIds(), currentTime, workflowRun.getVersion());
+                Optional<WorkflowRunSnapshot> optionalWorkflowRun = stateManager.tryStartWorkflowRun(workflowRunId, currentTime, workflowRun.getVersion());
 
                 if (optionalWorkflowRun.isEmpty()) {
                     consecutiveStartFailures++;
@@ -167,6 +182,8 @@ public class TaskScheduler {
             }
 
             if (workflowRunStatus == WorkflowRunStatus.RUNNING) {
+                initializeRootTasks(workflowRunId, compiledWorkflow, currentTime);
+
                 Optional<TaskRunSnapshot> optionalRetryPromotionResult = stateManager.tryPromoteNextEligibleRetry(workflowRunId, currentTime);
 
                 if (optionalRetryPromotionResult.isPresent()) {
@@ -270,10 +287,41 @@ public class TaskScheduler {
         }
     }
 
+    private TransitionsAttemptResult initializeRootTasks(String workflowRunId, CompiledWorkflow compiledWorkflow, Instant currentTime) {
+        int transitions = 0;
+        int conflicts = 0;
+
+        for (String rootTaskId : compiledWorkflow.getRootTaskIds()) {
+            TaskRunSnapshot taskRun = stateManager.getTaskRun(workflowRunId, rootTaskId);
+
+            if (taskRun.getTaskRunStatus() != TaskRunStatus.PENDING) {
+                continue;
+            }
+
+            CompiledTask compiledTask = compiledWorkflow.getCompiledTasks().get(rootTaskId);
+
+            if (compiledTask == null) {
+                throw new IllegalStateException("Compiled task '" + rootTaskId + "' does not exist");
+            }
+
+            Optional<TaskRunSnapshot> optionalTaskRunSnapshot = evaluateConditionAndTryMarkTask(workflowRunId, rootTaskId, compiledTask.getCompiledTaskCondition(), currentTime, taskRun.getVersion());
+
+            if (optionalTaskRunSnapshot.isPresent()) {
+                transitions++;
+            } else {
+                conflicts++;
+            }
+        }
+
+        return new TransitionsAttemptResult(transitions, conflicts);
+    }
+
     private TransitionsAttemptResult processTaskCompletion(String workflowRunId, String completedTaskId, CompiledWorkflow compiledWorkflow, Instant currentTime) {
         Set<String> completedTaskSuccessors = compiledWorkflow.getSuccessors().getOrDefault(completedTaskId, Set.of());
 
         Map<String, TaskRunSnapshot> taskRuns = stateManager.getTaskRuns(workflowRunId);
+
+        Map<String, CompiledTask> compiledTasks = compiledWorkflow.getCompiledTasks();
 
         int transitions = 0;
         int conflicts = 0;
@@ -293,11 +341,19 @@ public class TaskScheduler {
 
             DependencyDecision decision = evaluation.getDependencyDecision();
 
+            CompiledTask compiledTask = compiledTasks.get(taskId);
+
+            if (compiledTask == null) {
+                throw new IllegalStateException("Compiled task '" + taskId + "' does not exist");
+            }
+
+            CompiledTaskCondition compiledTaskCondition = compiledTask.getCompiledTaskCondition();
+
             Optional<TaskRunSnapshot> optionalTaskRun;
 
             switch (decision) {
                 case READY:
-                    optionalTaskRun = stateManager.tryMarkTaskReady(workflowRunId, taskId, currentTime, successorTaskRun.getVersion());
+                    optionalTaskRun = evaluateConditionAndTryMarkTask(workflowRunId, taskId, compiledTaskCondition, currentTime, successorTaskRun.getVersion());
 
                     if (optionalTaskRun.isPresent()) {
                         transitions++;
@@ -307,7 +363,26 @@ public class TaskScheduler {
 
                     break;
                 case SKIP:
-                    optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getUnsuccessfulPredecessors(), currentTime, successorTaskRun.getVersion());
+                    TaskSkipType taskSkipType;
+
+                    if (!(evaluation.getFailedPredecessors().isEmpty())
+                            || !(evaluation.getFailureSkippedPredecessors().isEmpty())) {
+                        taskSkipType = TaskSkipType.FAILURE;
+                    } else {
+                        taskSkipType = TaskSkipType.CONDITION;
+                    }
+
+                    if (taskSkipType == TaskSkipType.FAILURE) {
+                        if (compiledTask.allowsSkippedPredecessors()) {
+                            optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, TaskSkipType.FAILURE, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getFailedPredecessors() + evaluation.getFailureSkippedPredecessors() + evaluation.getConditionSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
+                        } else {
+                            optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, TaskSkipType.FAILURE, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getFailedPredecessors() + evaluation.getFailureSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
+                        }
+                    } else if (taskSkipType == TaskSkipType.CONDITION){
+                        optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, TaskSkipType.FAILURE, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getConditionSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
+                    } else {
+                        throw new IllegalStateException("Unrecognized task skip type: " + taskSkipType);
+                    }
 
                     if (optionalTaskRun.isPresent()) {
                         transitions++;
@@ -334,7 +409,10 @@ public class TaskScheduler {
         }
 
         Set<String> unfinishedPredecessors = new LinkedHashSet<>();
-        Set<String> unsuccessfulPredecessors = new LinkedHashSet<>();
+        Set<String> conditionSkippedPredecessors = new LinkedHashSet<>();
+        Set<String> failureSkippedPredecessors = new LinkedHashSet<>();
+        Set<String> failedPredecessors = new LinkedHashSet<>();
+        Set<String> successfulPredecessors = new LinkedHashSet<>();
 
         for (String predecessorTaskId : predecessors) {
             TaskRunSnapshot predecessorTaskRun = taskRuns.get(predecessorTaskId);
@@ -349,22 +427,72 @@ public class TaskScheduler {
                 case PENDING, READY, RUNNING, RETRY_WAIT:
                     unfinishedPredecessors.add(predecessorTaskId);
                     break;
-                case FAILED, SKIPPED, CANCELLED, REQUIRES_ATTENTION:
-                    unsuccessfulPredecessors.add(predecessorTaskId);
+                case FAILED, CANCELLED, REQUIRES_ATTENTION:
+                    failedPredecessors.add(predecessorTaskId);
+                    break;
+                case SKIPPED:
+                    if (predecessorTaskRun.getTaskSkipType() == TaskSkipType.CONDITION) {
+                        conditionSkippedPredecessors.add(predecessorTaskId);
+                    } else if (predecessorTaskRun.getTaskSkipType() == TaskSkipType.FAILURE) {
+                        failureSkippedPredecessors.add(predecessorTaskId);
+                    }
+
                     break;
                 case SUCCEEDED:
-                    continue;
+                    successfulPredecessors.add(predecessorTaskId);
+                    break;
                 default:
                     throw new IllegalStateException("Task '" + predecessorTaskId + "' has unrecognized task run status: " + predecessorTaskRunStatus);
             }
         }
 
-        if (!(unsuccessfulPredecessors.isEmpty())) {
-            return new DependencyEvaluation(DependencyDecision.SKIP, unfinishedPredecessors, unsuccessfulPredecessors);
-        } else if (!(unfinishedPredecessors.isEmpty())) {
-            return new DependencyEvaluation(DependencyDecision.WAIT, unfinishedPredecessors, unsuccessfulPredecessors);
-        } else {
-            return new DependencyEvaluation(DependencyDecision.READY, unfinishedPredecessors, unsuccessfulPredecessors);
+        CompiledTask compiledTask = compiledWorkflow.getCompiledTasks().get(taskId);
+
+        if (compiledTask == null) {
+            throw new IllegalStateException("Compiled task '" + taskId + "' does not exist");
         }
+
+        boolean allowSkippedPredecessors = compiledTask.allowsSkippedPredecessors();
+
+        if (!(failedPredecessors.isEmpty()) || !(failureSkippedPredecessors.isEmpty())) {
+            return new DependencyEvaluation(DependencyDecision.SKIP, unfinishedPredecessors, conditionSkippedPredecessors, failureSkippedPredecessors, failedPredecessors, successfulPredecessors);
+        } else if (!(unfinishedPredecessors.isEmpty())) {
+            return new DependencyEvaluation(DependencyDecision.WAIT, unfinishedPredecessors, conditionSkippedPredecessors, failureSkippedPredecessors, failedPredecessors, successfulPredecessors);
+        } else if (!(conditionSkippedPredecessors.isEmpty())) {
+            if (!(allowSkippedPredecessors)) {
+                return new DependencyEvaluation(DependencyDecision.SKIP, unfinishedPredecessors, conditionSkippedPredecessors, failureSkippedPredecessors, failedPredecessors, successfulPredecessors);
+            } else if (!(successfulPredecessors.isEmpty())) {
+                return new DependencyEvaluation(DependencyDecision.READY, unfinishedPredecessors, conditionSkippedPredecessors, failureSkippedPredecessors, failedPredecessors, successfulPredecessors);
+            } else {
+                return new DependencyEvaluation(DependencyDecision.SKIP, unfinishedPredecessors, conditionSkippedPredecessors, failureSkippedPredecessors, failedPredecessors, successfulPredecessors);
+            }
+        } else {
+            return new DependencyEvaluation(DependencyDecision.READY, unfinishedPredecessors, conditionSkippedPredecessors, failureSkippedPredecessors, failedPredecessors, successfulPredecessors);
+        }
+    }
+
+    private Optional<TaskRunSnapshot> evaluateConditionAndTryMarkTask(String workflowRunId, String taskId, CompiledTaskCondition compiledTaskCondition, Instant currentTime, long expectedVersion) {
+        boolean conditionEvaluation;
+
+        if (compiledTaskCondition == null) {
+            conditionEvaluation = true;
+        } else {
+            Object leftValue = taskInputResolver.resolve(compiledTaskCondition.getLeftCompiledValue(), workflowRunId);
+            Object rightValue = taskInputResolver.resolve(compiledTaskCondition.getRightCompiledValue(), workflowRunId);
+
+            ConditionOperator conditionOperator = compiledTaskCondition.getConditionOperator();
+
+            conditionEvaluation = conditionEvaluator.evaluate(leftValue, conditionOperator, rightValue);
+        }
+
+        Optional<TaskRunSnapshot> optionalTaskRun;
+
+        if (conditionEvaluation) {
+            optionalTaskRun = stateManager.tryMarkTaskReady(workflowRunId, taskId, currentTime, expectedVersion);
+        } else {
+            optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, TaskSkipType.CONDITION, "Skipped because condition was false", currentTime, expectedVersion);
+        }
+
+        return optionalTaskRun;
     }
 }

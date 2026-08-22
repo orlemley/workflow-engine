@@ -62,6 +62,18 @@ public class TaskInputResolver {
         return Collections.unmodifiableMap(new LinkedHashMap<>(resolvedValue));
     }
 
+    public Object resolve(CompiledValue value, String workflowRunId) {
+        if (value == null) {
+            throw new IllegalArgumentException("Compiled value cannot be null");
+        }
+
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        return resolveValue(value, taskOutputProvider, workflowRunId);
+    }
+
     private Object resolveValue(CompiledValue value, TaskOutputProvider taskOutputProvider, String workflowRunId) {
         if (value instanceof LiteralValue) {
             LiteralValue literalValue = (LiteralValue) value;
