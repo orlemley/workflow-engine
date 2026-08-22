@@ -3,6 +3,7 @@ package engine.state;
 import java.util.Map;
 import java.time.Instant;
 import engine.execution.TaskFailure;
+import engine.execution.TaskSkipType;
 
 public class TaskRunSnapshot {
     private final String workflowRunId;
@@ -21,11 +22,13 @@ public class TaskRunSnapshot {
     private final Instant readyTime;
     private final Instant startTime;
     private final Instant completionTime;
-    private final String cancellationReason;
+    private final TaskSkipType taskSkipType;
     private final String skipReason;
+    private final String cancellationReason;
+
     private final long version;
 
-    public TaskRunSnapshot(String workflowRunId, String taskId, TaskRunStatus taskRunStatus, SuccessorProcessingStatus successorProcessingStatus, int attemptCount, String idempotencyKey, Map<String, Object> resolvedInput, Map<String, Object> output, TaskFailure lastFailure, String schedulerId, Instant successorProcessingLeaseExpirationTime, Instant nextAttemptTime, Instant creationTime, Instant readyTime, Instant startTime, Instant completionTime, String cancellationReason, String skipReason, long version) {
+    public TaskRunSnapshot(String workflowRunId, String taskId, TaskRunStatus taskRunStatus, SuccessorProcessingStatus successorProcessingStatus, int attemptCount, String idempotencyKey, Map<String, Object> resolvedInput, Map<String, Object> output, TaskFailure lastFailure, String schedulerId, Instant successorProcessingLeaseExpirationTime, Instant nextAttemptTime, Instant creationTime, Instant readyTime, Instant startTime, Instant completionTime, TaskSkipType taskSkipType, String skipReason, String cancellationReason,  long version) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
@@ -66,8 +69,9 @@ public class TaskRunSnapshot {
         this.readyTime = readyTime;
         this.startTime = startTime;
         this.completionTime = completionTime;
-        this.cancellationReason = cancellationReason;
+        this.taskSkipType = taskSkipType;
         this.skipReason = skipReason;
+        this.cancellationReason = cancellationReason;
         this.version = version;
     }
 
@@ -135,12 +139,16 @@ public class TaskRunSnapshot {
         return completionTime;
     }
 
+    public String getSkipReason() {
+        return skipReason;
+    }
+
     public String getCancellationReason() {
         return cancellationReason;
     }
 
-    public String getSkipReason() {
-        return skipReason;
+    public TaskSkipType getTaskSkipType() {
+        return taskSkipType;
     }
 
     public long getVersion() {

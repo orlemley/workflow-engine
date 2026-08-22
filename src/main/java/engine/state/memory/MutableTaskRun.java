@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.time.Instant;
 import engine.execution.TaskFailure;
+import engine.execution.TaskSkipType;
 import engine.state.TaskRunSnapshot;
 import engine.state.TaskRunStatus;
 import engine.state.SuccessorProcessingStatus;
@@ -27,6 +28,7 @@ class MutableTaskRun {
     private Instant readyTime;
     private Instant startTime;
     private Instant completionTime;
+    private TaskSkipType taskSkipType;
     private String skipReason;
     private String cancellationReason;
     private long version;
@@ -76,8 +78,9 @@ class MutableTaskRun {
                 readyTime,
                 startTime,
                 completionTime,
-                cancellationReason,
+                taskSkipType,
                 skipReason,
+                cancellationReason,
                 version
         );
     }
@@ -174,12 +177,16 @@ class MutableTaskRun {
         this.completionTime = completionTime;
     }
 
-    void setCancellationReason(String cancellationReason) {
-        this.cancellationReason = cancellationReason;
+    void setTaskSkipType(TaskSkipType taskSkipType) {
+        this.taskSkipType = taskSkipType;
     }
 
     void setSkipReason(String skipReason) {
         this.skipReason = skipReason;
+    }
+
+    void setCancellationReason(String cancellationReason) {
+        this.cancellationReason = cancellationReason;
     }
 
     void incrementVersion() {
