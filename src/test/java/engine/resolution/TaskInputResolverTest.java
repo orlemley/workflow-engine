@@ -143,7 +143,7 @@ class TaskInputResolverTest {
         String workflowRunId = "workflow-run-1";
         CompiledTaskInput input = new CompiledTaskInput(new ObjectValue(Map.of()));
 
-        assertThrows(IllegalArgumentException.class, () -> resolver.resolve(null, workflowRunId));
+        assertThrows(IllegalArgumentException.class, () -> resolver.resolve((CompiledTaskInput) null, workflowRunId));
         assertThrows(IllegalArgumentException.class, () -> resolver.resolve(input, null));
         assertThrows(IllegalArgumentException.class, () -> resolver.resolve(input, " "));
     }

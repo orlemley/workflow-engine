@@ -451,7 +451,7 @@ class TaskWorkerTest {
 
         worker.executeClaimedTask(compiledTask, claimedTask);
 
-        verify(inputResolver, never()).resolve(any(), anyString());
+        verify(inputResolver, never()).resolve(any(CompiledTaskInput.class), anyString());
 
         verify(stateManager).tryRecordResolvedInput(eq("workflow-run-1"), eq("task-1"), eq("attempt-2"), eq(originalResolvedInput), eq(1L), eq(1L));
     }
@@ -525,7 +525,7 @@ class TaskWorkerTest {
     private CompiledTask createCompiledTask(TaskType taskType, RetryPolicy retryPolicy) {
         CompiledTaskInput compiledTaskInput = mock(CompiledTaskInput.class);
 
-        return new CompiledTask("task-1", taskType, compiledTaskInput, retryPolicy);
+        return new CompiledTask("task-1", taskType, compiledTaskInput, retryPolicy, null, false);
     }
 
     private TaskAttemptSnapshotResult createClaimedTask(int attemptNumber) {

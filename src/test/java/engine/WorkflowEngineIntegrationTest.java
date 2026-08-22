@@ -1,8 +1,6 @@
 package engine;
 
-import engine.compilation.CompiledWorkflow;
-import engine.compilation.ReferenceCollector;
-import engine.compilation.WorkflowCompiler;
+import engine.compilation.*;
 import engine.execution.*;
 import engine.graph.TopologicalSorter;
 import engine.hash.CompiledWorkflowHasher;
@@ -40,7 +38,7 @@ class WorkflowEngineIntegrationTest {
     void singleTaskWorkflowSucceeds() {
         WorkflowEngineTestContext context = createTestContext();
 
-        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.none());
+        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.none(), null, false);
 
         WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
@@ -71,9 +69,9 @@ class WorkflowEngineIntegrationTest {
 
         WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
 
-        workflowDefinition.addTask(new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text 1"), RetryPolicy.none()));
-        workflowDefinition.addTask(new TaskDefinition("task-2", new TaskType("basic", 1), Map.of("exampleInput", "example text 2"), RetryPolicy.none()));
-        workflowDefinition.addTask(new TaskDefinition("task-3", new TaskType("basic", 1), Map.of("exampleInput", "example text 3"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text 1"), RetryPolicy.none(), null, false));
+        workflowDefinition.addTask(new TaskDefinition("task-2", new TaskType("basic", 1), Map.of("exampleInput", "example text 2"), RetryPolicy.none(), null, false));
+        workflowDefinition.addTask(new TaskDefinition("task-3", new TaskType("basic", 1), Map.of("exampleInput", "example text 3"), RetryPolicy.none(), null, false));
 
         workflowDefinition.addDependency("task-1", "task-2");
         workflowDefinition.addDependency("task-2", "task-3");
@@ -217,7 +215,9 @@ class WorkflowEngineIntegrationTest {
                                 "exampleInput", "example text",
                                 "failuresBeforeSuccess", 1
                         ),
-                        RetryPolicy.fixedDelay(3, 1000)
+                        RetryPolicy.fixedDelay(3, 1000),
+                        null,
+                        false
                 )
         );
 
@@ -265,7 +265,9 @@ class WorkflowEngineIntegrationTest {
                                 "exampleInput", "example text",
                                 "failuresBeforeSuccess", 3
                         ),
-                        RetryPolicy.fixedDelay(3, 1000)
+                        RetryPolicy.fixedDelay(3, 1000),
+                        null,
+                        false
                 )
         );
 
@@ -305,12 +307,14 @@ class WorkflowEngineIntegrationTest {
                                 "exampleInput", "example text",
                                 "failuresBeforeSuccess", 3
                         ),
-                        RetryPolicy.none()
+                        RetryPolicy.none(),
+                        null,
+                        false
                 )
         );
 
-        workflowDefinition.addTask(new TaskDefinition("task-2", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.none()));
-        workflowDefinition.addTask(new TaskDefinition("task-3", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-2", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.none(), null, false));
+        workflowDefinition.addTask(new TaskDefinition("task-3", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.none(), null, false));
 
         workflowDefinition.addDependency("task-1", "task-2");
         workflowDefinition.addDependency("task-2", "task-3");
@@ -329,7 +333,7 @@ class WorkflowEngineIntegrationTest {
     void expiredAttemptIsRecoveredAndRetried() {
         WorkflowEngineTestContext context = createTestContext();
 
-        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000));
+        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000), null, false);
         WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
         workflowDefinition.addTask(taskDefinition);
 
@@ -387,7 +391,7 @@ class WorkflowEngineIntegrationTest {
     void abandonedAttemptCannotCommitAfterRecovery() {
         WorkflowEngineTestContext context = createTestContext();
 
-        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000));
+        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000), null, false);
         WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
         workflowDefinition.addTask(taskDefinition);
 
@@ -443,7 +447,7 @@ class WorkflowEngineIntegrationTest {
 
         workflowDefinition.addTask(TestHelpers.createBasicTaskWithInputField("task-1", "example text 1"));
         workflowDefinition.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "example text 2"));
-        workflowDefinition.addTask(new TaskDefinition("task-3", new TaskType("fail.then.succeed", 1), Map.of("exampleInput", "example text", "failuresBeforeSuccess", 1), RetryPolicy.none()));
+        workflowDefinition.addTask(new TaskDefinition("task-3", new TaskType("fail.then.succeed", 1), Map.of("exampleInput", "example text", "failuresBeforeSuccess", 1), RetryPolicy.none(), null, false));
         workflowDefinition.addTask(TestHelpers.createBasicTaskWithInputField("task-4", "example text 4"));
 
         workflowDefinition.addDependency("task-1", "task-2");
@@ -472,7 +476,7 @@ class WorkflowEngineIntegrationTest {
     void storedCompiledWorkflowCanBeSubmittedMoreThanOnce() {
         WorkflowEngineTestContext context = createTestContext();
 
-        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000));
+        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000), null, false);
         WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
         workflowDefinition.addTask(taskDefinition);
 
@@ -497,7 +501,7 @@ class WorkflowEngineIntegrationTest {
     void workflowDoesNotCompleteUntilTaskAndAdvanceLoopFinish() {
         WorkflowEngineTestContext context = createTestContext();
 
-        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000));
+        TaskDefinition taskDefinition = new TaskDefinition("task-1", new TaskType("basic", 1), Map.of("exampleInput", "example text"), RetryPolicy.fixedDelay(3, 1000), null, false);
         WorkflowDefinition workflowDefinition = new WorkflowDefinition("workflow-1");
         workflowDefinition.addTask(taskDefinition);
 
@@ -527,7 +531,7 @@ class WorkflowEngineIntegrationTest {
         registryBuilder.register(TestHelpers.createFailThenSucceedTestRegistration(new TaskType("fail.then.succeed", 1)));
         TaskRegistry taskRegistry = registryBuilder.buildTaskRegistry();
 
-        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector());
+        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector(), new TaskConditionCompiler(new ValueCompiler()));
 
         ExecutionStateManager stateManager = new InMemoryExecutionStateManager(clock, new CompiledWorkflowHasher());
 
@@ -547,7 +551,7 @@ class WorkflowEngineIntegrationTest {
         ControllableExecutor taskDispatcherExecutor = new ControllableExecutor();
 
         TaskDispatcher taskDispatcher = new TaskDispatcher(taskDispatcherExecutor, taskWorker, 4);
-        TaskScheduler taskScheduler = new TaskScheduler(clock, "scheduler-1", new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new RetryDelayCalculator(), stateManager, workflowWakeUpService, taskDispatcher);
+        TaskScheduler taskScheduler = new TaskScheduler(clock, "scheduler-1", new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new RetryDelayCalculator(), new ConditionEvaluator(), new TaskInputResolver(new TaskOutputProvider(stateManager)), stateManager, workflowWakeUpService, taskDispatcher);
 
         ControllableExecutor advanceExecutor = new ControllableExecutor();
 

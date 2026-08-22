@@ -59,8 +59,8 @@ public final class TestHelpers {
     }
 
     public static CompiledWorkflow createTestWorkflow() {
-        CompiledTask task1 = new CompiledTask("task-1", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
-        CompiledTask task2 = new CompiledTask("task-2", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
+        CompiledTask task1 = new CompiledTask("task-1", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none(), null, false);
+        CompiledTask task2 = new CompiledTask("task-2", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none(), null, false);
 
         return new CompiledWorkflow(
                 "workflow",
@@ -84,7 +84,9 @@ public final class TestHelpers {
                 id,
                 new TaskType("basic", 1),
                 Map.of("exampleInput", input),
-                RetryPolicy.none()
+                RetryPolicy.none(),
+                null,
+                false
         );
     }
 
@@ -93,7 +95,9 @@ public final class TestHelpers {
                 id,
                 new TaskType("basic", 1),
                 Map.of(),
-                RetryPolicy.none()
+                RetryPolicy.none(),
+                null,
+                false
         );
     }
 
@@ -108,7 +112,9 @@ public final class TestHelpers {
                                 )
                         )
                 ),
-                RetryPolicy.none()
+                RetryPolicy.none(),
+                null,
+                false
         );
     }
 
@@ -124,7 +130,9 @@ public final class TestHelpers {
                                 )
                         )
                 ),
-                RetryPolicy.none()
+                RetryPolicy.none(),
+                null,
+                false
         );
     }
 
@@ -140,10 +148,10 @@ public final class TestHelpers {
 
         Map<String, TaskDefinition> definitions = new java.util.LinkedHashMap<>();
 
-        definitions.put(currentTaskId, new TaskDefinition(currentTaskId, type, Map.of(), RetryPolicy.none()));
+        definitions.put(currentTaskId, new TaskDefinition(currentTaskId, type, Map.of(), RetryPolicy.none(), null, false));
 
         for (String taskId : otherTaskIds) {
-            definitions.put(taskId, new TaskDefinition(taskId, type, Map.of(), RetryPolicy.none()));
+            definitions.put(taskId, new TaskDefinition(taskId, type, Map.of(), RetryPolicy.none(), null, false));
         }
 
         return new TaskCompilationContext(currentTaskId, definitions, registry);

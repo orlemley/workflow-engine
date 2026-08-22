@@ -18,7 +18,7 @@ class ReferenceCollectorTest {
 
     @Test
     void throwsIfNullInput() {
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> collector.collect(null));
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class, () -> collector.collect((CompiledTaskInput) null));
 
         assertEquals("Compiled task input cannot be null", exception.getMessage());
     }

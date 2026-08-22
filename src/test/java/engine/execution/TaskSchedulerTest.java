@@ -5,8 +5,10 @@ import engine.compilation.CompiledWorkflow;
 import engine.policy.RetryDelayCalculator;
 import engine.policy.RetryPolicy;
 import engine.policy.TaskLeasePolicy;
+import engine.resolution.TaskInputResolver;
 import engine.state.*;
 import engine.support.MutableClock;
+import engine.task.ConditionOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +31,8 @@ class TaskSchedulerTest {
     private TaskLeasePolicy attemptLeasePolicy;
     private TaskLeasePolicy successorProcessingLeasePolicy;
     private RetryDelayCalculator retryDelayCalculator;
+    private ConditionEvaluator conditionEvaluator;
+    private TaskInputResolver taskInputResolver;
     private ExecutionStateManager stateManager;
     private WorkflowWakeUpService workflowWakeUpService;
     private TaskDispatcher taskDispatcher;
@@ -38,13 +42,15 @@ class TaskSchedulerTest {
         attemptLeasePolicy = mock(TaskLeasePolicy.class);
         successorProcessingLeasePolicy = mock(TaskLeasePolicy.class);
         retryDelayCalculator = mock(RetryDelayCalculator.class);
+        conditionEvaluator = mock(ConditionEvaluator.class);
+        taskInputResolver = mock(TaskInputResolver.class);
         stateManager = mock(ExecutionStateManager.class);
         workflowWakeUpService = mock(WorkflowWakeUpService.class);
         taskDispatcher = mock(TaskDispatcher.class);
     }
 
     @Test
-    void startsCreatedWorkflow() {
+    void startsCreatedWorkflowAndInitializesRootTask() {
         TaskScheduler scheduler = createScheduler();
 
         WorkflowRunSnapshot createdWorkflowRun = mock(WorkflowRunSnapshot.class);
@@ -56,10 +62,22 @@ class TaskSchedulerTest {
         when(createdWorkflowRun.getVersion()).thenReturn(1L);
         when(runningWorkflowRun.getWorkflowRunStatus()).thenReturn(WorkflowRunStatus.RUNNING);
         when(runningWorkflowRun.getVersion()).thenReturn(2L);
-
         when(compiledWorkflow.getRootTaskIds()).thenReturn(Set.of("task-1"));
 
         prepareWorkflow(createdWorkflowRun, compiledWorkflow);
+
+        TaskRunSnapshot rootTaskRun = mock(TaskRunSnapshot.class);
+
+        CompiledTask rootCompiledTask = mock(CompiledTask.class);
+
+        when(rootTaskRun.getTaskId()).thenReturn("task-1");
+        when(rootTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(rootTaskRun.getVersion()).thenReturn(1L);
+        when(rootCompiledTask.getCompiledTaskCondition()).thenReturn(null);
+        when(compiledWorkflow.getRootTaskIds()).thenReturn(Set.of("task-1"));
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-1", rootCompiledTask));
+        when(stateManager.getTaskRun("workflow-run-1", "task-1")).thenReturn(rootTaskRun);
+        when(stateManager.tryMarkTaskReady("workflow-run-1", "task-1", currentTime, 1L)).thenReturn(Optional.of(rootTaskRun));
 
         when(stateManager.getWorkflowRun("workflow-run-1")).thenReturn(
                 createdWorkflowRun,
@@ -67,7 +85,7 @@ class TaskSchedulerTest {
                 runningWorkflowRun
         );
 
-        when(stateManager.tryStartWorkflowRun("workflow-run-1", Set.of("task-1"), currentTime, 1L)).thenReturn(Optional.of(runningWorkflowRun));
+        when(stateManager.tryStartWorkflowRun("workflow-run-1", currentTime, 1L)).thenReturn(Optional.of(runningWorkflowRun));
         when(stateManager.tryPromoteNextEligibleRetry("workflow-run-1", currentTime)).thenReturn(Optional.empty());
         when(stateManager.findNextReadyTask("workflow-run-1")).thenReturn(Optional.empty());
         when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
@@ -77,7 +95,8 @@ class TaskSchedulerTest {
 
         assertSame(runningWorkflowRun, returnedWorkflowSnapshot);
 
-        verify(stateManager).tryStartWorkflowRun("workflow-run-1", Set.of("task-1"), currentTime, 1L);
+        verify(stateManager).tryStartWorkflowRun("workflow-run-1", currentTime, 1L);
+        verify(stateManager).tryMarkTaskReady("workflow-run-1", "task-1", currentTime, 1L);
     }
 
     @Test
@@ -348,6 +367,11 @@ class TaskSchedulerTest {
         when(successorTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
         when(successorTaskRun.getVersion()).thenReturn(4L);
 
+        CompiledTask successorCompiledTask = mock(CompiledTask.class);
+
+        when(successorCompiledTask.getCompiledTaskCondition()).thenReturn(null);
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-2", successorCompiledTask));
+
         when(compiledWorkflow.getSuccessors()).thenReturn(
                 Map.of(
                         "task-1", Set.of("task-2"),
@@ -420,6 +444,11 @@ class TaskSchedulerTest {
         when(successorTaskRun.getVersion()).thenReturn(4L);
         when(claimedSuccessorProcessingTaskRun.getVersion()).thenReturn(3L);
 
+        CompiledTask successorCompiledTask = mock(CompiledTask.class);
+
+        when(successorCompiledTask.getCompiledTaskCondition()).thenReturn(null);
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-3", successorCompiledTask));
+
         when(compiledWorkflow.getSuccessors()).thenReturn(
                 Map.of(
                         "task-1", Set.of("task-3"),
@@ -467,7 +496,7 @@ class TaskSchedulerTest {
         scheduler.advanceWorkflow("workflow-run-1");
 
         verify(stateManager, never()).tryMarkTaskReady(anyString(), eq("task-3"), any(), anyLong());
-        verify(stateManager, never()).tryMarkTaskSkipped(anyString(), eq("task-3"), anyString(), any(), anyLong());
+        verify(stateManager, never()).tryMarkTaskSkipped(anyString(), eq("task-3"), eq(TaskSkipType.FAILURE), anyString(), any(), anyLong());
         verify(stateManager).tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L);
     }
 
@@ -495,6 +524,11 @@ class TaskSchedulerTest {
         when(successorTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
         when(successorTaskRun.getVersion()).thenReturn(4L);
         when(claimedSuccessorProcessingTaskRun.getVersion()).thenReturn(3L);
+
+        CompiledTask successorCompiledTask = mock(CompiledTask.class);
+
+        when(successorCompiledTask.getCompiledTaskCondition()).thenReturn(null);
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-3", successorCompiledTask));
 
         when(compiledWorkflow.getSuccessors()).thenReturn(
                 Map.of(
@@ -536,14 +570,14 @@ class TaskSchedulerTest {
                 )
         );
 
-        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), anyString(), eq(currentTime), eq(4L))).thenReturn(Optional.of(skippedSuccessorTaskRun));
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.FAILURE), anyString(), eq(currentTime), eq(4L))).thenReturn(Optional.of(skippedSuccessorTaskRun));
         when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L)).thenReturn(Optional.of(completedTaskRun));
 
         whenTryCompleteReturnNotReady(workflowRun);
 
         scheduler.advanceWorkflow("workflow-run-1");
 
-        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), argThat(reason -> reason.contains("task-2")), eq(currentTime), eq(4L));
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.FAILURE), argThat(reason -> reason.contains("task-2")), eq(currentTime), eq(4L));
         verify(stateManager, never()).tryMarkTaskReady(anyString(), eq("task-3"), any(), anyLong());
     }
 
@@ -567,6 +601,11 @@ class TaskSchedulerTest {
         when(successorTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
         when(successorTaskRun.getVersion()).thenReturn(4L);
         when(claimedSuccessorProcessingTaskRun.getVersion()).thenReturn(3L);
+
+        CompiledTask successorCompiledTask = mock(CompiledTask.class);
+
+        when(successorCompiledTask.getCompiledTaskCondition()).thenReturn(null);
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-2", successorCompiledTask));
 
         when(compiledWorkflow.getSuccessors()).thenReturn(
                 Map.of(
@@ -690,7 +729,7 @@ class TaskSchedulerTest {
     }
 
     private TaskScheduler createScheduler() {
-        return new TaskScheduler(clock, "scheduler-1", attemptLeasePolicy, successorProcessingLeasePolicy, retryDelayCalculator, stateManager, workflowWakeUpService, taskDispatcher);
+        return new TaskScheduler(clock, "scheduler-1", attemptLeasePolicy, successorProcessingLeasePolicy, retryDelayCalculator, conditionEvaluator, taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
     }
 
     private void prepareWorkflow(WorkflowRunSnapshot workflowRun, CompiledWorkflow compiledWorkflow) {

@@ -27,7 +27,7 @@ class WorkflowCompilerTest {
 
         TaskRegistry taskRegistry = taskRegistryBuilder.buildTaskRegistry();
 
-        compiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector());
+        compiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector(), new TaskConditionCompiler(new ValueCompiler()));
     }
 
     @Test
@@ -102,7 +102,7 @@ class WorkflowCompilerTest {
     void throwsIfUnregisteredTaskType() {
         WorkflowDefinition workflow = new WorkflowDefinition("workflow-1");
 
-        workflow.addTask(new TaskDefinition("task-1", new TaskType("unregistered", 1), Map.of("exampleInput", "input 1"), RetryPolicy.none()));
+        workflow.addTask(new TaskDefinition("task-1", new TaskType("unregistered", 1), Map.of("exampleInput", "input 1"), RetryPolicy.none(), null, false));
 
         WorkflowCompilationException exception = assertThrows(WorkflowCompilationException.class, () -> compiler.compile(workflow));
 

@@ -148,7 +148,7 @@ class DatabaseExecutionStateManagerTest extends ExecutionStateManagerTest {
     void onlyOneConcurrentTaskClaimSucceeds() throws Exception {
         ExecutionStateManager stateManager = createStateManager(mutableClock);
 
-        startWorkflow(stateManager);
+        startWorkflowAndMarkTaskReady(stateManager);
 
         TaskRunSnapshot readyTaskRun = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 

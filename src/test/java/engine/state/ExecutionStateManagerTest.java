@@ -70,24 +70,26 @@ public abstract class ExecutionStateManagerTest {
     }
 
     @Test
-    void startsWorkflowAndMarksRootTaskReady() {
+    void startsWorkflowWithoutInitializingRootTask() {
         ExecutionStateManager stateManager = createStateManager(mutableClock);
 
         WorkflowRunSnapshot workflowRun = createWorkflowRun(stateManager);
-        TaskRunSnapshot taskRunBeforeStart = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 
-        Optional<WorkflowRunSnapshot> optionalStartedWorkflowRun = stateManager.tryStartWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", Set.of("task-1"), currentTime, workflowRun.getVersion());
+        TaskRunSnapshot taskRunBeforeWorkflowStart = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
+
+        Optional<WorkflowRunSnapshot> optionalStartedWorkflowRun = stateManager.tryStartWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", currentTime, workflowRun.getVersion());
 
         assertTrue(optionalStartedWorkflowRun.isPresent());
 
         WorkflowRunSnapshot startedWorkflowRun = optionalStartedWorkflowRun.get();
+
         TaskRunSnapshot taskRun = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 
         assertEquals(WorkflowRunStatus.RUNNING, startedWorkflowRun.getWorkflowRunStatus());
         assertEquals(currentTime, startedWorkflowRun.getStartTime());
-        assertEquals(TaskRunStatus.READY, taskRun.getTaskRunStatus());
-        assertEquals(currentTime, taskRun.getReadyTime());
-        assertTrue(taskRun.getVersion() > taskRunBeforeStart.getVersion());
+        assertEquals(TaskRunStatus.PENDING, taskRun.getTaskRunStatus());
+        assertNull(taskRun.getReadyTime());
+        assertEquals(taskRunBeforeWorkflowStart.getVersion(), taskRun.getVersion());
     }
 
     @Test
@@ -96,7 +98,7 @@ public abstract class ExecutionStateManagerTest {
 
         WorkflowRunSnapshot workflowRun = createWorkflowRun(stateManager);
 
-        Optional<WorkflowRunSnapshot> optionalStartedWorkflowRun = stateManager.tryStartWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", Set.of("task-1"), currentTime, workflowRun.getVersion() + 1);
+        Optional<WorkflowRunSnapshot> optionalStartedWorkflowRun = stateManager.tryStartWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", currentTime, workflowRun.getVersion() + 1);
 
         assertTrue(optionalStartedWorkflowRun.isEmpty());
 
@@ -111,7 +113,7 @@ public abstract class ExecutionStateManagerTest {
     void claimsReadyTask() {
         ExecutionStateManager stateManager = createStateManager(mutableClock);
 
-        startWorkflow(stateManager);
+        startWorkflowAndMarkTaskReady(stateManager);
 
         TaskRunSnapshot readyTask = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 
@@ -142,7 +144,7 @@ public abstract class ExecutionStateManagerTest {
     void onlyClaimsReadyTaskOnce() {
         ExecutionStateManager stateManager = createStateManager(mutableClock);
 
-        startWorkflow(stateManager);
+        startWorkflowAndMarkTaskReady(stateManager);
 
         TaskRunSnapshot readyTask = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 
@@ -168,7 +170,7 @@ public abstract class ExecutionStateManagerTest {
     void claimedTaskIsNoLongerInReadyIndex() {
         ExecutionStateManager stateManager = createStateManager(mutableClock);
 
-        startWorkflow(stateManager);
+        startWorkflowAndMarkTaskReady(stateManager);
 
         TaskRunSnapshot readyTaskRun = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 
@@ -263,7 +265,7 @@ public abstract class ExecutionStateManagerTest {
     void doesNotClaimTaskWithStaleVersion() {
         ExecutionStateManager stateManager = createStateManager(mutableClock);
 
-        startWorkflow(stateManager);
+        startWorkflowAndMarkTaskReady(stateManager);
 
         TaskRunSnapshot taskRun = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 
@@ -791,11 +793,19 @@ public abstract class ExecutionStateManagerTest {
     protected WorkflowRunSnapshot startWorkflow(ExecutionStateManager stateManager) {
         WorkflowRunSnapshot workflowRun = createWorkflowRun(stateManager);
 
-        return stateManager.tryStartWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", Set.of("task-1"), currentTime, workflowRun.getVersion()).orElseThrow();
+        return stateManager.tryStartWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", currentTime, workflowRun.getVersion()).orElseThrow();
+    }
+
+    protected TaskRunSnapshot startWorkflowAndMarkTaskReady(ExecutionStateManager stateManager) {
+        startWorkflow(stateManager);
+
+        TaskRunSnapshot taskRun = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
+
+        return stateManager.tryMarkTaskReady("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1", currentTime, taskRun.getVersion()).orElseThrow();
     }
 
     protected TaskAttemptSnapshotResult claimTask(ExecutionStateManager stateManager) {
-        startWorkflow(stateManager);
+        startWorkflowAndMarkTaskReady(stateManager);
 
         TaskRunSnapshot taskRun = stateManager.getTaskRun("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
 
@@ -803,7 +813,7 @@ public abstract class ExecutionStateManagerTest {
     }
 
     protected CompiledWorkflow createSingleTaskWorkflow() {
-        CompiledTask task = new CompiledTask("task-1", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none());
+        CompiledTask task = new CompiledTask("task-1", new TaskType("test", 1), new CompiledTaskInput(new ObjectValue(Map.of())), RetryPolicy.none(), null, false);
 
         return new CompiledWorkflow(
                 "workflow-1",
