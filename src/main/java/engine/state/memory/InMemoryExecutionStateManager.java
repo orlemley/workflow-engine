@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.concurrent.locks.ReentrantLock;
 import engine.compilation.CompiledWorkflow;
 import engine.execution.TaskFailure;
+import engine.execution.TaskSkipType;
 import engine.execution.WorkflowCompletionResult;
 import engine.hash.CompiledWorkflowHasher;
 import engine.state.*;
@@ -215,13 +216,9 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Set<String> rootTaskIds, Instant startTime, long expectedVersion) {
+    public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Instant startTime, long expectedVersion) {
         if (workflowRunId == null) {
             throw new IllegalArgumentException("Workflow run id cannot be null");
-        }
-
-        if (rootTaskIds == null) {
-            throw new IllegalArgumentException("Root task ids set cannot be null");
         }
 
         if (startTime == null) {
@@ -249,40 +246,6 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             if (workflowRun.getVersion() != expectedVersion){
                 return Optional.empty();
-            }
-
-            List<MutableTaskRun> rootTaskRuns = new ArrayList<>(rootTaskIds.size());
-
-            for (String rootTaskId : rootTaskIds) {
-                MutableTaskRun rootTaskRun = taskRuns.get(new TaskRunKey(workflowRunId, rootTaskId));
-
-                if (rootTaskRun == null) {
-                    throw new IllegalArgumentException("Root task run cannot be null: workflowId=" + workflowRunId + "; taskId=" + rootTaskId);
-                }
-
-                TaskRunStatus rootTaskRunStatus = rootTaskRun.getTaskRunStatus();
-
-                if (rootTaskRunStatus != TaskRunStatus.PENDING) {
-                    throw new IllegalStateException("Root task run must be PENDING when the workflow starts but it was " + rootTaskRunStatus + ": workflowRunId=" + workflowRunId + "; taskId=" + rootTaskId);
-                }
-
-                rootTaskRuns.add(rootTaskRun);
-            }
-
-            for (MutableTaskRun rootTaskRun : rootTaskRuns) {
-                rootTaskRun.setTaskRunStatus(TaskRunStatus.READY);
-
-                LinkedHashSet<String> readyTaskIds = readyTaskIdsByWorkflowRunId.get(workflowRunId);
-
-                if (readyTaskIds == null) {
-                    throw new IllegalStateException("Workflow run has no ready task id set associated with it: " + workflowRunId);
-                }
-
-                readyTaskIds.add(rootTaskRun.getTaskId());
-
-                rootTaskRun.setReadyTime(startTime);
-                rootTaskRun.setNextAttemptTime(null);
-                rootTaskRun.incrementVersion();
             }
 
             workflowRun.setWorkflowRunStatus(WorkflowRunStatus.RUNNING);
@@ -1818,13 +1781,17 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<TaskRunSnapshot> tryMarkTaskSkipped(String workflowRunId, String taskId, String skipReason, Instant completionTime, long expectedVersion) {
+    public Optional<TaskRunSnapshot> tryMarkTaskSkipped(String workflowRunId, String taskId, TaskSkipType taskSkipType, String skipReason, Instant completionTime, long expectedVersion) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
 
         if (taskId == null || taskId.isBlank()) {
             throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (taskSkipType == null) {
+            throw new IllegalArgumentException("Task skip type cannot be null");
         }
 
         if (skipReason == null || skipReason.isBlank()) {
@@ -1869,6 +1836,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             taskIdsPendingSuccessorProcessing.add(taskId);
 
+            taskRun.setTaskSkipType(taskSkipType);
             taskRun.setSkipReason(skipReason);
             taskRun.setCompletionTime(completionTime);
             taskRun.incrementVersion();

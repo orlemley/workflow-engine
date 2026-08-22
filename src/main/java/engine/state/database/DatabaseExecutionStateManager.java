@@ -3,10 +3,13 @@ package engine.state.database;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import engine.compilation.CompiledTask;
+import engine.compilation.CompiledTaskCondition;
 import engine.compilation.CompiledTaskInput;
 import engine.compilation.CompiledWorkflow;
+import engine.compilation.value.CompiledValue;
 import engine.compilation.value.ObjectValue;
 import engine.execution.TaskFailure;
+import engine.execution.TaskSkipType;
 import engine.execution.WorkflowCompletionResult;
 import engine.hash.CompiledWorkflowHasher;
 import engine.policy.RetryPolicy;
@@ -109,7 +112,19 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             RetryPolicy retryPolicy = compiledTask.getRetryPolicy();
             RetryPolicyJson retryPolicyJson = new RetryPolicyJson(retryPolicy.getStrategy(), retryPolicy.getMaxAttempts(), retryPolicy.getInitialDelayMs());
 
-            CompiledTaskJson compiledTaskJson = new CompiledTaskJson(taskId, taskTypeJson, compiledTaskInputJson, retryPolicyJson);
+            CompiledTaskCondition compiledTaskCondition = compiledTask.getCompiledTaskCondition();
+            CompiledTaskConditionJson compiledTaskConditionJson;
+
+            if (compiledTaskCondition == null) {
+                compiledTaskConditionJson = null;
+            } else {
+                CompiledValueJson leftValueJson = compiledValueJsonConverter.convertToJson(compiledTaskCondition.getLeftCompiledValue());
+                CompiledValueJson rightValueJson = compiledValueJsonConverter.convertToJson(compiledTaskCondition.getRightCompiledValue());
+
+                compiledTaskConditionJson = new CompiledTaskConditionJson(leftValueJson, compiledTaskCondition.getConditionOperator(), rightValueJson);
+            }
+
+            CompiledTaskJson compiledTaskJson = new CompiledTaskJson(taskId, taskTypeJson, compiledTaskInputJson, retryPolicyJson, compiledTaskConditionJson, compiledTask.allowsSkippedPredecessors());
 
             compiledTaskJsons.put(taskId, compiledTaskJson);
         }
@@ -265,6 +280,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -272,7 +288,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 VALUES (
                       ?, ?, 'PENDING', 'NOT_REQUIRED', 0, ?,
                      NULL, NULL, NULL, NULL, NULL, NULL,
-                     ?, NULL, NULL, NULL, NULL, NULL, 0
+                     ?, NULL, NULL, NULL, NULL, NULL, NULL, 0
                 )
                 """;
 
@@ -407,13 +423,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Set<String> rootTaskIds, Instant startTime, long expectedVersion) {
+    public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Instant startTime, long expectedVersion) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
-        }
-
-        if (rootTaskIds == null) {
-            throw new IllegalArgumentException("Root task ids set cannot be null");
         }
 
         if (startTime == null) {
@@ -444,80 +456,24 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     version
                 """;
 
-        String rootTaskSql = """
-                UPDATE task_runs
-                SET
-                    task_run_status = 'READY',
-                    ready_time = ?,
-                    version = version + 1
-                WHERE workflow_run_id = ?
-                    AND task_id = ?
-                    AND task_run_status = 'PENDING'
-                """;
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement workflowStatement = connection.prepareStatement(workflowSql)
+        ) {
+            workflowStatement.setObject(1, startTime.atOffset(ZoneOffset.UTC));
+            workflowStatement.setObject(2, UUID.fromString(workflowRunId));
+            workflowStatement.setLong(3, expectedVersion);
 
-        try (Connection connection = dataSource.getConnection()) {
-            connection.setAutoCommit(false);
-
-            WorkflowRunSnapshot workflowRunSnapshot;
-
-            try (PreparedStatement workflowStatement = connection.prepareStatement(workflowSql)) {
-                workflowStatement.setObject(1, startTime.atOffset(ZoneOffset.UTC));
-                workflowStatement.setObject(2, UUID.fromString(workflowRunId));
-                workflowStatement.setLong(3, expectedVersion);
-
-                try (ResultSet workflowResultSet = workflowStatement.executeQuery()) {
-                    if (!(workflowResultSet.next())) {
-                        connection.rollback();
-
-                        if (!(workflowRunExists(workflowRunId, connection))) {
-                            throw new IllegalStateException("Workflow run '" + workflowRunId + "' does not exist");
-                        }
-
-                        return Optional.empty();
+            try (ResultSet workflowResultSet = workflowStatement.executeQuery()) {
+                if (!(workflowResultSet.next())) {
+                    if (!(workflowRunExists(workflowRunId, connection))) {
+                        throw new IllegalStateException("Workflow run '" + workflowRunId + "' does not exist");
                     }
 
-                    workflowRunSnapshot = mapWorkflowRunSnapshot(workflowResultSet);
-                } catch (Exception exception) {
-                    try {
-                        connection.rollback();
-                    } catch (SQLException rollbackException) {
-                        exception.addSuppressed(rollbackException);
-                    }
-
-                    throw exception;
-                }
-            }
-            try {
-                for (String rootTaskId : rootTaskIds) {
-
-                    TaskRunSnapshot rootTaskRunSnapshot = getTaskRunForUpdate(workflowRunId, rootTaskId, connection);
-
-                    if (rootTaskRunSnapshot == null) {
-                        throw new IllegalStateException("Task '" + rootTaskId + "' in workflow run '" + workflowRunId + "' does not exist");
-                    }
-
-                    TaskRunStatus rootTaskRunStatus = rootTaskRunSnapshot.getTaskRunStatus();
-
-                    if (rootTaskRunStatus != TaskRunStatus.PENDING) {
-                        throw new IllegalStateException("Root task run must be PENDING when the workflow starts but it was " + rootTaskRunStatus + ": workflowRunId=" + workflowRunId + "; taskId=" + rootTaskId);
-                    }
-
-                    try (PreparedStatement rootTaskStatement = connection.prepareStatement(rootTaskSql)) {
-                        rootTaskStatement.setObject(1, startTime.atOffset(ZoneOffset.UTC));
-                        rootTaskStatement.setObject(2, UUID.fromString(workflowRunId));
-                        rootTaskStatement.setString(3, rootTaskId);
-
-                        int updated = rootTaskStatement.executeUpdate();
-
-                        if (updated != 1) {
-                            throw new IllegalStateException("Expected 1 row to be updated for task '" + rootTaskId + "' during workflow start, but " + updated + " rows were updated instead");
-                        }
-                    }
+                    return Optional.empty();
                 }
 
-                connection.commit();
-
-                return Optional.of(workflowRunSnapshot);
+                return Optional.of(mapWorkflowRunSnapshot(workflowResultSet));
             } catch (Exception exception) {
                 try {
                     connection.rollback();
@@ -560,6 +516,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -613,6 +570,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -693,6 +651,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -774,6 +733,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -833,6 +793,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -872,6 +833,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -991,6 +953,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -1235,6 +1198,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     t.ready_time AS t_ready_time,
                     t.start_time AS t_start_time,
                     t.completion_time AS t_completion_time,
+                    t.task_skip_type AS t_task_skip_type,
                     t.cancellation_reason AS t_cancellation_reason,
                     t.skip_reason AS t_skip_reason,
                     t.version AS t_version,
@@ -1342,6 +1306,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -1668,6 +1633,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -1797,6 +1763,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -1884,7 +1851,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             ready_time,
             start_time,
             completion_time,
-            cancellation_reason,
+            task_skip_type,
+                    cancellation_reason,
             skip_reason,
             version
         """;
@@ -2007,7 +1975,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             ready_time,
             start_time,
             completion_time,
-            cancellation_reason,
+            task_skip_type,
+                    cancellation_reason,
             skip_reason,
             version
         """;
@@ -2136,7 +2105,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             ready_time,
             start_time,
             completion_time,
-            cancellation_reason,
+            task_skip_type,
+                    cancellation_reason,
             skip_reason,
             version
         """;
@@ -2269,7 +2239,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             ready_time,
             start_time,
             completion_time,
-            cancellation_reason,
+            task_skip_type,
+                    cancellation_reason,
             skip_reason,
             version
         """;
@@ -2376,6 +2347,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -2498,6 +2470,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -2676,7 +2650,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             ready_time,
             start_time,
             completion_time,
-            cancellation_reason,
+            task_skip_type,
+                    cancellation_reason,
             skip_reason,
             version
         """;
@@ -2814,6 +2789,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -3014,6 +2990,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -3133,13 +3110,17 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<TaskRunSnapshot> tryMarkTaskSkipped(String workflowRunId, String taskId, String skipReason, Instant completionTime, long expectedVersion) {
+    public Optional<TaskRunSnapshot> tryMarkTaskSkipped(String workflowRunId, String taskId, TaskSkipType taskSkipType, String skipReason, Instant completionTime, long expectedVersion) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
 
         if (taskId == null || taskId.isBlank()) {
             throw new IllegalArgumentException("Task id cannot be null or blank");
+        }
+
+        if (taskSkipType == null) {
+            throw new IllegalArgumentException("Task skip type cannot be null");
         }
 
         if (skipReason == null || skipReason.isBlank()) {
@@ -3159,6 +3140,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             SET
                 task_run_status = 'SKIPPED',
                 successor_processing_status = 'PENDING',
+                task_skip_type = ?,
                 skip_reason = ?,
                 completion_time = ?,
                 version = version + 1
@@ -3183,6 +3165,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             ready_time,
             start_time,
             completion_time,
+            task_skip_type,
             cancellation_reason,
             skip_reason,
             version
@@ -3194,11 +3177,12 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         ) {
             connection.setAutoCommit(false);
 
-            statement.setString(1, skipReason);
-            statement.setObject(2, completionTime.atOffset(ZoneOffset.UTC));
-            statement.setObject(3, UUID.fromString(workflowRunId));
-            statement.setString(4, taskId);
-            statement.setLong(5, expectedVersion);
+            statement.setString(1, taskSkipType.toString());
+            statement.setString(2, skipReason);
+            statement.setObject(3, completionTime.atOffset(ZoneOffset.UTC));
+            statement.setObject(4, UUID.fromString(workflowRunId));
+            statement.setString(5, taskId);
+            statement.setLong(6, expectedVersion);
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!(resultSet.next())) {
@@ -3281,7 +3265,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             ready_time,
             start_time,
             completion_time,
-            cancellation_reason,
+            task_skip_type,
+                    cancellation_reason,
             skip_reason,
             version
         """;
@@ -3413,6 +3398,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -4056,6 +4042,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     ready_time,
                     start_time,
                     completion_time,
+                    task_skip_type,
                     cancellation_reason,
                     skip_reason,
                     version
@@ -4311,7 +4298,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 ready_time,
                 start_time,
                 completion_time,
-                cancellation_reason,
+                task_skip_type,
+                    cancellation_reason,
                 skip_reason,
                 version
             FROM task_runs
@@ -4541,13 +4529,27 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
             TaskType taskType = new TaskType(taskTypeJson.name, taskTypeJson.version);
 
+            CompiledTaskConditionJson compiledTaskConditionJson = compiledTaskJson.compiledTaskConditionJson;
+            CompiledTaskCondition compiledTaskCondition;
+
+            if (compiledTaskConditionJson == null) {
+                compiledTaskCondition = null;
+            } else {
+                CompiledValue leftValue = compiledValueJsonConverter.convertFromJson(compiledTaskConditionJson.leftValue);
+                CompiledValue rightValue = compiledValueJsonConverter.convertFromJson(compiledTaskConditionJson.rightValue);
+
+                compiledTaskCondition = new CompiledTaskCondition(leftValue, compiledTaskConditionJson.conditionOperator, rightValue);
+            }
+
             compiledTasks.put(
                     taskId,
                     new CompiledTask(
                             taskId,
                             taskType,
                             compiledTaskInput,
-                            retryPolicy
+                            retryPolicy,
+                            compiledTaskCondition,
+                            compiledTaskJson.allowSkippedPredecessors
                     )
             );
         }
@@ -4681,6 +4683,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             lastFailure = null;
         }
 
+        String taskSkipTypeString = resultSet.getString("task_skip_type");
+        TaskSkipType taskSkipType = taskSkipTypeString == null ? null : TaskSkipType.valueOf(taskSkipTypeString);
+
         OffsetDateTime successorProcessingLeaseExpirationTimeOffsetDateTime = resultSet.getObject("successor_processing_lease_expiration_time", OffsetDateTime.class);
         OffsetDateTime nextAttemptTimeOffsetDateTime = resultSet.getObject("next_attempt_time", OffsetDateTime.class);
         OffsetDateTime readyTimeOffsetDateTime = resultSet.getObject("ready_time", OffsetDateTime.class);
@@ -4710,8 +4715,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 readyTime,
                 startTime,
                 completionTime,
-                resultSet.getString("cancellation_reason"),
+                taskSkipType,
                 resultSet.getString("skip_reason"),
+                resultSet.getString("cancellation_reason"),
                 resultSet.getLong("version")
         );
     }
@@ -4750,6 +4756,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             lastFailure = null;
         }
 
+        String taskSkipTypeString = resultSet.getString(prefix + "task_skip_type");
+        TaskSkipType taskSkipType = taskSkipTypeString == null ? null : TaskSkipType.valueOf(taskSkipTypeString);
+
         OffsetDateTime successorProcessingLeaseExpirationTimeOffsetDateTime = resultSet.getObject(prefix + "successor_processing_lease_expiration_time", OffsetDateTime.class);
         OffsetDateTime nextAttemptTimeOffsetDateTime = resultSet.getObject(prefix + "next_attempt_time", OffsetDateTime.class);
         OffsetDateTime readyTimeOffsetDateTime = resultSet.getObject(prefix + "ready_time", OffsetDateTime.class);
@@ -4779,8 +4788,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 readyTime,
                 startTime,
                 completionTime,
-                resultSet.getString(prefix + "cancellation_reason"),
+                taskSkipType,
                 resultSet.getString(prefix + "skip_reason"),
+                resultSet.getString(prefix + "cancellation_reason"),
                 resultSet.getLong(prefix + "version")
         );
     }

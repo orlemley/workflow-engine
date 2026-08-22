@@ -9,6 +9,7 @@ import java.util.Set;
 
 import engine.compilation.CompiledWorkflow;
 import engine.execution.TaskFailure;
+import engine.execution.TaskSkipType;
 import engine.execution.WorkflowCompletionResult;
 
 public interface ExecutionStateManager {
@@ -33,7 +34,6 @@ public interface ExecutionStateManager {
 
     Optional<WorkflowRunSnapshot> tryStartWorkflowRun(
             String workflowRunId,
-            Set<String> rootTaskIds,
             Instant startTime,
             long expectedVersion
     );
@@ -197,7 +197,8 @@ public interface ExecutionStateManager {
     Optional<TaskRunSnapshot> tryMarkTaskSkipped(
             String workflowRunId,
             String taskId,
-            String reason,
+            TaskSkipType taskSkipType,
+            String skipReason,
             Instant completionTime,
             long expectedVersion
     );
