@@ -1,9 +1,6 @@
 package engine.compilation;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 
@@ -51,6 +48,16 @@ public class ValueCompiler {
         }
     }
 
+    public Optional<OutputReference> parseOutputReference(String rawString) {
+        Matcher outputReferenceMatcher = OUTPUT_REFERENCE_PATTERN.matcher(rawString);
+
+        if (outputReferenceMatcher.matches()) {
+            return Optional.of(new OutputReference(outputReferenceMatcher.group(1), outputReferenceMatcher.group(2)));
+        } else {
+            return Optional.empty();
+        }
+    }
+
     private CompiledValue compileNull(String inputPath, ValueSchema valueSchema, String currentTaskId) {
         if (!(valueSchema.isNullable())) {
             throw new WorkflowCompilationException("'" + currentTaskId + "' " + inputPath + " cannot be null");
@@ -60,13 +67,16 @@ public class ValueCompiler {
     }
 
     private CompiledValue compileString(String inputPath, String rawString, ValueSchema valueSchema, TaskCompilationContext context) {
-        Matcher outputReferenceMatcher = OUTPUT_REFERENCE_PATTERN.matcher(rawString);
         Matcher templateMatcher = TEMPLATE_REFERENCE_PATTERN.matcher(rawString);
 
-        if (outputReferenceMatcher.matches()) {
-            OutputReference outputReference = compileReference(inputPath, outputReferenceMatcher.group(1), outputReferenceMatcher.group(2), valueSchema, context);
+        Optional<OutputReference> optionalRawOutputReference = parseOutputReference(rawString);
 
-            return new OutputReferenceValue(outputReference);
+        if (optionalRawOutputReference.isPresent()) {
+            OutputReference rawOutputReference = optionalRawOutputReference.get();
+
+            OutputReference validatedOutputReference = compileReference(inputPath, rawOutputReference.getTaskId(), rawOutputReference.getOutputName(), valueSchema, context);
+
+            return new OutputReferenceValue(validatedOutputReference);
         } else if (templateMatcher.find()) {
             if (!(valueSchema instanceof StringSchema)) {
                 throw new WorkflowCompilationException("'" + inputPath + "' contains a template value but not a string schema");

@@ -1,5 +1,6 @@
 package engine.compilation;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import engine.compilation.value.*;
@@ -20,8 +21,19 @@ public class ReferenceCollector {
 
         collectInto(inputRoot, outputReferences);
 
-        return Set.copyOf(outputReferences);
+        return Collections.unmodifiableSet(new LinkedHashSet<>(outputReferences));
+    }
 
+    public Set<OutputReference> collect(CompiledValue value) {
+        if (value == null) {
+            throw new IllegalArgumentException("Compiled value cannot be null");
+        }
+
+        Set<OutputReference> outputReferences = new LinkedHashSet<>();
+
+        collectInto(value, outputReferences);
+
+        return Collections.unmodifiableSet(new LinkedHashSet<>(outputReferences));
     }
 
     private void collectInto(CompiledValue value, Set<OutputReference> outputReferences) {

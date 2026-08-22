@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Collections;
 import engine.graph.TopologicalSorter;
 import engine.policy.RetryPolicy;
+import engine.task.TaskCondition;
 import engine.task.TaskRegistry;
 import engine.task.TaskType;
 import engine.task.TaskTypeRegistration;
@@ -20,8 +21,9 @@ public class WorkflowCompiler {
     private final TaskRegistry taskRegistry;
     private final TopologicalSorter topologicalSorter;
     private final ReferenceCollector referenceCollector;
+    private final TaskConditionCompiler taskConditionCompiler;
 
-    public WorkflowCompiler(TaskRegistry taskRegistry, TopologicalSorter topologicalSorter, ReferenceCollector referenceCollector) {
+    public WorkflowCompiler(TaskRegistry taskRegistry, TopologicalSorter topologicalSorter, ReferenceCollector referenceCollector, TaskConditionCompiler taskConditionCompiler) {
         if (taskRegistry == null) {
             throw new IllegalArgumentException("Task registry cannot be null");
         }
@@ -34,9 +36,14 @@ public class WorkflowCompiler {
             throw new IllegalArgumentException("Reference collector cannot be null");
         }
 
+        if (taskConditionCompiler == null) {
+            throw new IllegalArgumentException("Task condition compiler cannot be null");
+        }
+
         this.taskRegistry = taskRegistry;
         this.topologicalSorter = topologicalSorter;
         this.referenceCollector = referenceCollector;
+        this.taskConditionCompiler = taskConditionCompiler;
     }
 
     public CompiledWorkflow compile(WorkflowDefinition workflowDefinition) {
@@ -153,7 +160,17 @@ public class WorkflowCompiler {
 
             CompiledTaskInput compiledTaskInput = taskInputCompiler.compileInput(taskDefinition, taskCompilationContext);
 
-            compiledTasks.put(taskId, new CompiledTask(taskId, taskType, compiledTaskInput, retryPolicy));
+            TaskCondition taskCondition = taskDefinition.getTaskCondition();
+
+            CompiledTaskCondition compiledTaskCondition;
+
+            if (taskCondition == null) {
+                compiledTaskCondition = null;
+            } else {
+                compiledTaskCondition = taskConditionCompiler.compile(taskCondition, taskCompilationContext);
+            }
+
+            compiledTasks.put(taskId, new CompiledTask(taskId, taskType, compiledTaskInput, retryPolicy, compiledTaskCondition, taskDefinition.allowsSkippedPredecessors()));
         }
 
         return compiledTasks;
@@ -198,6 +215,16 @@ public class WorkflowCompiler {
         for (CompiledTask compiledTask : compiledTasks.values()) {
             Set<OutputReference> outputReferences = referenceCollector.collect(compiledTask.getCompiledTaskInput());
 
+            CompiledTaskCondition compiledTaskCondition = compiledTask.getCompiledTaskCondition();
+
+            if (compiledTaskCondition != null) {
+                Set<OutputReference> conditionLeftReferences = referenceCollector.collect(compiledTask.getCompiledTaskCondition().getLeftCompiledValue());
+                Set<OutputReference> conditionRightReferences = referenceCollector.collect(compiledTask.getCompiledTaskCondition().getRightCompiledValue());
+
+                outputReferences.addAll(conditionLeftReferences);
+                outputReferences.addAll(conditionRightReferences);
+            }
+
             for (OutputReference outputReference : outputReferences) {
                 String sourceTaskId = outputReference.getTaskId();
 
@@ -219,7 +246,7 @@ public class WorkflowCompiler {
             }
         }
 
-        return Set.copyOf(compiledDependencies);
+        return Collections.unmodifiableSet(new LinkedHashSet<>(compiledDependencies));
     }
 
     Map<String, Map<String, Set<String>>> buildDependencySetMaps(Set<String> taskIds, Set<Dependency> dependencies) {
