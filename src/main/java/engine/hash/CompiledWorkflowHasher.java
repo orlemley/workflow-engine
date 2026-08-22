@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import engine.compilation.CompiledTask;
+import engine.compilation.CompiledTaskCondition;
 import engine.compilation.CompiledWorkflow;
 import engine.compilation.OutputReference;
 import engine.compilation.value.*;
@@ -93,9 +94,14 @@ public class CompiledWorkflowHasher {
             default:
                 throw new IllegalStateException("Unrecognized retry strategy: " + retryStrategy);
         }
+
+        hashCondition(compiledTask.getCompiledTaskCondition(), writer);
+
+        writer.putByte(HashFormat.BOOLEAN_LITERAL);
+        writer.putByte((byte) ((compiledTask.allowsSkippedPredecessors()) ? 1 : 0));
     }
 
-    public void hashCompiledValue(CompiledValue compiledValue, HashWriter writer) {
+    private void hashCompiledValue(CompiledValue compiledValue, HashWriter writer) {
         if (compiledValue instanceof LiteralValue) {
             writer.putByte(HashFormat.LITERAL_VALUE);
 
@@ -188,5 +194,21 @@ public class CompiledWorkflowHasher {
         } else {
             throw new IllegalStateException("Unrecognized compiled value type: " + compiledValue.getClass());
         }
+    }
+
+    private void hashCondition(CompiledTaskCondition compiledTaskCondition, HashWriter writer) {
+        if (compiledTaskCondition == null) {
+            writer.putByte(HashFormat.NO_CONDITION);
+
+            return;
+        }
+
+        writer.putByte(HashFormat.CONDITION);
+
+        hashCompiledValue(compiledTaskCondition.getLeftCompiledValue(), writer);
+
+        writer.putString(compiledTaskCondition.getConditionOperator().name());
+
+        hashCompiledValue(compiledTaskCondition.getRightCompiledValue(), writer);
     }
 }

@@ -23,4 +23,7 @@ public final class HashFormat {
     public static final byte RETRY_NONE = 30;
     public static final byte RETRY_FIXED_DELAY = 31;
     public static final byte RETRY_EXPONENTIAL_BACKOFF = 32;
+
+    public static final byte NO_CONDITION = 40;
+    public static final byte CONDITION = 41;
 }

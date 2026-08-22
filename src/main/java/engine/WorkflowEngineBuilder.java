@@ -1,6 +1,8 @@
 package engine;
 
 import engine.compilation.ReferenceCollector;
+import engine.compilation.TaskConditionCompiler;
+import engine.compilation.ValueCompiler;
 import engine.compilation.WorkflowCompiler;
 import engine.execution.*;
 import engine.graph.TopologicalSorter;
@@ -33,7 +35,7 @@ public class WorkflowEngineBuilder {
         new DefaultTaskRegistryCreator().registerInto(taskRegistryBuilder);
         TaskRegistry taskRegistry = taskRegistryBuilder.buildTaskRegistry();
 
-        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector());
+        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector(), new TaskConditionCompiler(new ValueCompiler()));
 
         Clock clock = Clock.systemUTC();
 
@@ -60,7 +62,7 @@ public class WorkflowEngineBuilder {
         ExecutorService taskDispatcherExecutor = Executors.newFixedThreadPool(maxWorkers);
         TaskDispatcher taskDispatcher = new TaskDispatcher(taskDispatcherExecutor, taskWorker, maxWorkers);
 
-        TaskScheduler taskScheduler = new TaskScheduler(clock, schedulerId, attemptLeasePolicy, successorProcessingLeasePolicy, new RetryDelayCalculator(), stateManager, workflowWakeUpService, taskDispatcher);
+        TaskScheduler taskScheduler = new TaskScheduler(clock, schedulerId, attemptLeasePolicy, successorProcessingLeasePolicy, new RetryDelayCalculator(), new ConditionEvaluator(), taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
 
         ExecutorService advanceDispatcherExecutor = Executors.newFixedThreadPool(4);
         WorkflowAdvanceDispatcher workflowAdvanceDispatcher = new WorkflowAdvanceDispatcher(advanceDispatcherExecutor, taskScheduler);
