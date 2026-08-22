@@ -8,4 +8,6 @@ class TaskJson {
     public TaskTypeJson type;
     public Map<String, Object> config;
     public RetryPolicyJson retryPolicy;
+    public TaskConditionJson taskConditionJson;
+    public Boolean allowSkippedPredecessors;
 }

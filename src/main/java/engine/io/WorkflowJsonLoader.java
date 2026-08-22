@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import engine.policy.RetryPolicy;
 import engine.policy.RetryStrategy;
+import engine.task.ConditionOperator;
+import engine.task.TaskCondition;
 import engine.task.TaskType;
 import engine.workflow.WorkflowDefinition;
 import engine.workflow.TaskDefinition;
@@ -108,7 +110,35 @@ public class WorkflowJsonLoader {
                 retryPolicy = RetryPolicy.none();
             }
 
-            TaskDefinition taskDefinition = new TaskDefinition(taskJson.id, taskType, taskJson.config, retryPolicy);
+            TaskConditionJson taskConditionJson = taskJson.taskConditionJson;
+
+            TaskCondition taskCondition;
+
+            if (taskConditionJson == null) {
+                taskCondition = null;
+            } else {
+                Object leftValue = taskConditionJson.left;
+
+                if (leftValue == null) {
+                    throw new IllegalStateException("Condition left value cannot be null for task '" + taskId + "'");
+                }
+
+                Object rightValue = taskConditionJson.right;
+
+                if (rightValue == null) {
+                    throw new IllegalStateException("Condition right value cannot be null for task '" + taskId + "'");
+                }
+
+                ConditionOperator conditionOperator = parseConditionOperator(taskConditionJson.operator);
+
+                taskCondition = new TaskCondition(leftValue, conditionOperator, rightValue);
+            }
+
+            Boolean allowSkippedPredecessorsJson = taskJson.allowSkippedPredecessors;
+
+            boolean allowsSkippedPredecessors = allowSkippedPredecessorsJson == null ? false : allowSkippedPredecessorsJson;
+
+            TaskDefinition taskDefinition = new TaskDefinition(taskJson.id, taskType, taskJson.config, retryPolicy, taskCondition, allowsSkippedPredecessors);
 
             workflowDefinition.addTask(taskDefinition);
         }
@@ -144,7 +174,7 @@ public class WorkflowJsonLoader {
 
     private RetryStrategy parseRetryStrategy(String strategyName) {
         if (strategyName == null || strategyName.isBlank()) {
-            throw new IllegalArgumentException("Retry strategy name cannot be null or blank");
+            throw new IllegalStateException("Retry strategy name cannot be null or blank");
         }
 
         switch(strategyName) {
@@ -156,6 +186,29 @@ public class WorkflowJsonLoader {
                 return RetryStrategy.EXPONENTIAL_BACKOFF;
             default:
                 throw new IllegalArgumentException("Unknown retry strategy name: " + strategyName);
+        }
+    }
+
+    private ConditionOperator parseConditionOperator(String conditionOperatorName) {
+        if (conditionOperatorName == null || conditionOperatorName.isBlank()) {
+            throw new IllegalStateException("Retry strategy name cannot be null or blank");
+        }
+
+        switch(conditionOperatorName) {
+            case "equals", "=":
+                return ConditionOperator.EQUALS;
+            case "not-equals", "!=":
+                return ConditionOperator.NOT_EQUALS;
+            case "greater-than", ">":
+                return ConditionOperator.GREATER_THAN;
+            case "greater-than-or-equal", ">=":
+                return ConditionOperator.GREATER_THAN_OR_EQUAL;
+            case "less-than", "<":
+                return ConditionOperator.LESS_THAN;
+            case "less-than-or-equal", "<=":
+                return ConditionOperator.LESS_THAN_OR_EQUAL;
+            default:
+                throw new IllegalArgumentException("Unknown condition operator name: " + conditionOperatorName);
         }
     }
 }

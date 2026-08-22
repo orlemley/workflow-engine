@@ -8,8 +8,10 @@ public class CompiledTask {
     private final TaskType type;
     private final CompiledTaskInput compiledTaskInput;
     private final RetryPolicy retryPolicy;
+    private final CompiledTaskCondition compiledTaskCondition;
+    private final boolean allowSkippedPredecessors;
 
-    public CompiledTask(String taskId, TaskType type, CompiledTaskInput compiledTaskInput, RetryPolicy retryPolicy) {
+    public CompiledTask(String taskId, TaskType type, CompiledTaskInput compiledTaskInput, RetryPolicy retryPolicy, CompiledTaskCondition compiledTaskCondition, boolean allowSkippedPredecessors) {
         if (taskId == null || taskId.isBlank()) {
             throw new IllegalArgumentException("Task id cannot be null or blank");
         }
@@ -30,6 +32,8 @@ public class CompiledTask {
         this.type = type;
         this.compiledTaskInput = compiledTaskInput;
         this.retryPolicy = retryPolicy;
+        this.compiledTaskCondition = compiledTaskCondition;
+        this.allowSkippedPredecessors = allowSkippedPredecessors;
     }
 
     public String getTaskId() {
@@ -46,5 +50,13 @@ public class CompiledTask {
 
     public RetryPolicy getRetryPolicy() {
         return retryPolicy;
+    }
+
+    public CompiledTaskCondition getCompiledTaskCondition() {
+        return compiledTaskCondition;
+    }
+
+    public boolean allowsSkippedPredecessors() {
+        return allowSkippedPredecessors;
     }
 }

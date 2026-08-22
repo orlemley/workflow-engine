@@ -3,6 +3,7 @@ package engine.workflow;
 import java.util.Map;
 
 import engine.policy.RetryPolicy;
+import engine.task.TaskCondition;
 import engine.task.TaskType;
 
 public class TaskDefinition {
@@ -10,8 +11,10 @@ public class TaskDefinition {
     private final TaskType type;
     private final Map<String, Object> config;
     private final RetryPolicy retryPolicy;
+    private final TaskCondition taskCondition;
+    private final boolean allowSkippedPredecessors;
 
-    public TaskDefinition(String id, TaskType type, Map<String, Object> config, RetryPolicy retryPolicy) {
+    public TaskDefinition(String id, TaskType type, Map<String, Object> config, RetryPolicy retryPolicy, TaskCondition taskCondition, boolean allowSkippedPredecessors) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("Task id cannot be null or blank");
         }
@@ -36,6 +39,8 @@ public class TaskDefinition {
         this.type = type;
         this.config = config == null ? Map.of() : Map.copyOf(config);
         this.retryPolicy = retryPolicy == null ? RetryPolicy.none() : retryPolicy;
+        this.taskCondition = taskCondition;
+        this.allowSkippedPredecessors = allowSkippedPredecessors;
     }
 
     public String getId() {
@@ -52,5 +57,13 @@ public class TaskDefinition {
 
     public RetryPolicy getRetryPolicy() {
         return retryPolicy;
+    }
+
+    public TaskCondition getTaskCondition() {
+        return taskCondition;
+    }
+
+    public boolean allowsSkippedPredecessors() {
+        return allowSkippedPredecessors;
     }
 }
