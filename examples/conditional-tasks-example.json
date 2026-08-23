@@ -1,0 +1,62 @@
+{
+  "id": "conditional-tasks-example",
+  "tasks": [
+    {
+      "id": "task-1",
+      "type": {
+        "name": "file.write",
+        "version": 1
+      },
+      "config": {
+        "path": "conditional-tasks-example.txt",
+        "text": "success"
+      }
+    },
+    {
+      "id": "task-2",
+      "type": {
+        "name": "file.read",
+        "version": 1
+      },
+      "config": {
+        "path": "conditional-tasks-example.txt"
+      }
+    },
+    {
+      "id": "task-3",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
+      "config": {
+        "message": "The file contained success"
+      },
+      "condition": {
+        "left": "{{task-2.text}}",
+        "operator": "equals",
+        "right": "success"
+      }
+    },
+    {
+      "id": "task-4",
+      "type": {
+        "name": "print.message",
+        "version": 1
+      },
+      "config": {
+        "message": "The file did not contain success"
+      },
+      "condition": {
+        "left": "{{task-2.text}}",
+        "operator": "not-equals",
+        "right": "success"
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "task-1",
+      "to": "task-2"
+    }
+  ]
+}

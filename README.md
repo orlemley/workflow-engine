@@ -13,6 +13,7 @@ The project demonstrates:
 - PostgreSQL database persistence
 - Task outputs referenced by downstream tasks
 - Retry policies and delayed retries
+- Conditional tasks
 - Task attempts and attempt history
 - Attempt leases and recovery of expired attempts
 - Heartbeat service that renews attempt leases
@@ -403,6 +404,41 @@ config: {
 
 ---
 
+## Task Conditions
+
+Tasks can include conditions.
+
+Conditions can include both literal values and output references
+
+Here is an example of a condition:
+
+```text
+condition: {
+    "left": "{{task-1.text}}",
+    "operator": "equals",
+    "right": "success"
+}
+```
+
+Here is a list of the operators included in this workflow engine:
+
+`equals`/`=`  
+`not-equals`/`!=`  
+`greater-than`/`>`  
+`greater-than-equal`/`>=`  
+`less-than`/`<`  
+`less-than-equal`/`<=`  
+
+Tasks can also include a field called allowSkipped.
+
+This field decides whether a task should still be run if it has predecessors who were skipped due to not meeting their conditions.
+
+Even if this field is marked `true`, failed predecessors will still prevent the task from running, and the task will also not run if it has no succeeded predecessors.
+
+This field is marked `false` by default unless entered in JSON.
+
+---
+
 ## Running Tests
 
 ```bash
@@ -419,6 +455,7 @@ Version 0.4 includes:
 - Parallel task execution
 - Database persistence of workflow state
 - Task retries
+- Conditional tasks
 - Task attempt history
 - Attempt leases and recovery
 - Workflow/task execution state
@@ -431,6 +468,5 @@ Planned improvements may include:
  - More built-in task types
  - Web/desktop interface
  - Better visualization/logging of outputs
- - Conditional tasks
  - Drag-and-drop workflow editor
  - Ability to create and use task plugins
