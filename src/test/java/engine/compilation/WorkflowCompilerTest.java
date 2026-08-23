@@ -3,15 +3,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
+
+import engine.task.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 import engine.graph.TopologicalSorter;
 import engine.policy.RetryPolicy;
 import engine.support.TestHelpers;
-import engine.task.TaskRegistry;
-import engine.task.TaskRegistryBuilder;
-import engine.task.TaskType;
 import engine.workflow.Dependency;
 import engine.workflow.TaskDefinition;
 import engine.workflow.WorkflowDefinition;
@@ -88,14 +87,40 @@ class WorkflowCompilerTest {
         workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-2", "{{task-1.exampleOutput}}"));
         workflow.addTask(TestHelpers.createBasicTaskWithInputField("task-3", "input 3"));
 
+        workflow.addTask(
+                new TaskDefinition(
+                        "task-4",
+                        new TaskType("basic", 1),
+                        Map.of("exampleInput", "example text"),
+                        RetryPolicy.none(),
+                        new TaskCondition("{{task-3.exampleOutput}}", ConditionOperator.EQUALS, "example input executed"),
+                        false
+                )
+        );
+
+        workflow.addTask(
+                new TaskDefinition(
+                        "task-5",
+                        new TaskType("basic", 1),
+                        Map.of("exampleInput", "example text"),
+                        RetryPolicy.none(),
+                        new TaskCondition("example input executed", ConditionOperator.EQUALS, "{{task-2.exampleOutput}}"),
+                        false
+                )
+        );
+
         workflow.addDependency("task-1", "task-3");
 
         CompiledWorkflow compiledWorkflow = compiler.compile(workflow);
 
-        assertEquals(Set.of(new Dependency("task-1", "task-2"), new Dependency("task-1", "task-3")), compiledWorkflow.getDependencies());
+        assertEquals(Set.of(new Dependency("task-1", "task-2"), new Dependency("task-1", "task-3"), new Dependency("task-3", "task-4"), new Dependency("task-2", "task-5")), compiledWorkflow.getDependencies());
         assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-2"));
         assertEquals(Set.of("task-2", "task-3"), compiledWorkflow.getSuccessors().get("task-1"));
         assertEquals(Set.of("task-1"), compiledWorkflow.getPredecessors().get("task-3"));
+        assertEquals(Set.of("task-4"), compiledWorkflow.getSuccessors().get("task-3"));
+        assertEquals(Set.of("task-3"), compiledWorkflow.getPredecessors().get("task-4"));
+        assertEquals(Set.of("task-2"), compiledWorkflow.getPredecessors().get("task-5"));
+        assertEquals(Set.of("task-5"), compiledWorkflow.getSuccessors().get("task-2"));
     }
 
     @Test

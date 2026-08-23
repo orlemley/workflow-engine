@@ -365,8 +365,7 @@ public class TaskScheduler {
                 case SKIP:
                     TaskSkipType taskSkipType;
 
-                    if (!(evaluation.getFailedPredecessors().isEmpty())
-                            || !(evaluation.getFailureSkippedPredecessors().isEmpty())) {
+                    if (!(evaluation.getFailedPredecessors().isEmpty()) || !(evaluation.getFailureSkippedPredecessors().isEmpty())) {
                         taskSkipType = TaskSkipType.FAILURE;
                     } else {
                         taskSkipType = TaskSkipType.CONDITION;
@@ -374,12 +373,12 @@ public class TaskScheduler {
 
                     if (taskSkipType == TaskSkipType.FAILURE) {
                         if (compiledTask.allowsSkippedPredecessors()) {
-                            optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, TaskSkipType.FAILURE, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getFailedPredecessors() + evaluation.getFailureSkippedPredecessors() + evaluation.getConditionSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
+                            optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, taskSkipType, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getFailedPredecessors() + evaluation.getFailureSkippedPredecessors() + evaluation.getConditionSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
                         } else {
-                            optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, TaskSkipType.FAILURE, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getFailedPredecessors() + evaluation.getFailureSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
+                            optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, taskSkipType, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getFailedPredecessors() + evaluation.getFailureSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
                         }
                     } else if (taskSkipType == TaskSkipType.CONDITION){
-                        optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, TaskSkipType.FAILURE, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getConditionSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
+                        optionalTaskRun = stateManager.tryMarkTaskSkipped(workflowRunId, taskId, taskSkipType, "Skipped because predecessor tasks were unsuccessful: " + evaluation.getConditionSkippedPredecessors(), currentTime, successorTaskRun.getVersion());
                     } else {
                         throw new IllegalStateException("Unrecognized task skip type: " + taskSkipType);
                     }

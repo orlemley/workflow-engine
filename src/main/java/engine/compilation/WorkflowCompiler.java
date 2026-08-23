@@ -213,7 +213,7 @@ public class WorkflowCompiler {
         }
 
         for (CompiledTask compiledTask : compiledTasks.values()) {
-            Set<OutputReference> outputReferences = referenceCollector.collect(compiledTask.getCompiledTaskInput());
+            Set<OutputReference> outputReferences = new LinkedHashSet<>(referenceCollector.collect(compiledTask.getCompiledTaskInput()));
 
             CompiledTaskCondition compiledTaskCondition = compiledTask.getCompiledTaskCondition();
 

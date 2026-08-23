@@ -110,7 +110,7 @@ public class WorkflowJsonLoader {
                 retryPolicy = RetryPolicy.none();
             }
 
-            TaskConditionJson taskConditionJson = taskJson.taskConditionJson;
+            TaskConditionJson taskConditionJson = taskJson.condition;
 
             TaskCondition taskCondition;
 
@@ -134,7 +134,7 @@ public class WorkflowJsonLoader {
                 taskCondition = new TaskCondition(leftValue, conditionOperator, rightValue);
             }
 
-            Boolean allowSkippedPredecessorsJson = taskJson.allowSkippedPredecessors;
+            Boolean allowSkippedPredecessorsJson = taskJson.allowSkipped;
 
             boolean allowsSkippedPredecessors = allowSkippedPredecessorsJson == null ? false : allowSkippedPredecessorsJson;
 

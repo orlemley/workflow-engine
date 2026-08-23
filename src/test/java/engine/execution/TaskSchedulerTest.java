@@ -1,7 +1,9 @@
 package engine.execution;
 
 import engine.compilation.CompiledTask;
+import engine.compilation.CompiledTaskCondition;
 import engine.compilation.CompiledWorkflow;
+import engine.compilation.value.CompiledValue;
 import engine.policy.RetryDelayCalculator;
 import engine.policy.RetryPolicy;
 import engine.policy.TaskLeasePolicy;
@@ -12,7 +14,6 @@ import engine.task.ConditionOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import javax.swing.text.html.Option;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -728,6 +729,524 @@ class TaskSchedulerTest {
         verify(stateManager, times(2)).tryCompleteWorkflowRun(eq("workflow-run-1"), eq(currentTime), anyLong());
     }
 
+    @Test
+    void marksConditionalSuccessorReadyWhenConditionIsTrue() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask compiledTask = mock(CompiledTask.class);
+
+        CompiledTaskCondition condition = mock(CompiledTaskCondition.class);
+
+        CompiledValue leftValue = mock(CompiledValue.class);
+        CompiledValue rightValue = mock(CompiledValue.class);
+
+        TaskRunSnapshot completedTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot claimedSuccessorProcessingTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot successorTaskRun = mock(TaskRunSnapshot.class);
+
+        prepareRunningWorkflow(workflowRun, compiledWorkflow);
+
+        when(compiledWorkflow.getSuccessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of("task-2"),
+                        "task-2", Set.of()
+                )
+        );
+
+        when(compiledWorkflow.getPredecessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of(),
+                        "task-2", Set.of("task-1")
+                )
+        );
+
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-2", compiledTask));
+        when(compiledTask.getCompiledTaskCondition()).thenReturn(condition);
+        when(condition.getLeftCompiledValue()).thenReturn(leftValue);
+        when(condition.getRightCompiledValue()).thenReturn(rightValue);
+        when(condition.getConditionOperator()).thenReturn(ConditionOperator.EQUALS);
+        when(completedTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.SUCCEEDED);
+        when(successorTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(successorTaskRun.getVersion()).thenReturn(4L);
+
+        prepareSuccessorProcessingClaim("task-1", 2L, 3L, completedTaskRun, claimedSuccessorProcessingTaskRun);
+
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(
+                Optional.of(completedTaskRun),
+                Optional.empty()
+        );
+
+        when(stateManager.getTaskRuns("workflow-run-1")).thenReturn(
+                Map.of(
+                        "task-1", completedTaskRun,
+                        "task-2", successorTaskRun
+                )
+        );
+
+        when(taskInputResolver.resolve(leftValue, "workflow-run-1")).thenReturn(10);
+        when(taskInputResolver.resolve(rightValue, "workflow-run-1")).thenReturn(10);
+        when(conditionEvaluator.evaluate(10, ConditionOperator.EQUALS, 10)).thenReturn(true);
+        when(stateManager.tryMarkTaskReady("workflow-run-1", "task-2", currentTime, 4L)).thenReturn(Optional.of(successorTaskRun));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L)).thenReturn(Optional.of(completedTaskRun));
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskReady("workflow-run-1", "task-2", currentTime, 4L);
+        verify(stateManager, never()).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-2"), any(), anyString(), any(), anyLong());
+    }
+
+    @Test
+    void skipsConditionalSuccessorWhenConditionIsFalse() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask compiledTask = mock(CompiledTask.class);
+
+        CompiledTaskCondition condition = mock(CompiledTaskCondition.class);
+
+        CompiledValue leftValue = mock(CompiledValue.class);
+        CompiledValue rightValue = mock(CompiledValue.class);
+
+        TaskRunSnapshot completedTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot claimedSuccessorProcessingTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot successorTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot skippedSuccessorTaskRun = mock(TaskRunSnapshot.class);
+
+        prepareRunningWorkflow(workflowRun, compiledWorkflow);
+
+        when(compiledWorkflow.getSuccessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of("task-2"),
+                        "task-2", Set.of()
+                )
+        );
+
+        when(compiledWorkflow.getPredecessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of(),
+                        "task-2", Set.of("task-1")
+                )
+        );
+
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-2", compiledTask));
+        when(compiledTask.getCompiledTaskCondition()).thenReturn(condition);
+        when(condition.getLeftCompiledValue()).thenReturn(leftValue);
+        when(condition.getRightCompiledValue()).thenReturn(rightValue);
+        when(condition.getConditionOperator()).thenReturn(ConditionOperator.GREATER_THAN);
+        when(completedTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.SUCCEEDED);
+        when(successorTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(successorTaskRun.getVersion()).thenReturn(4L);
+
+        prepareSuccessorProcessingClaim("task-1", 2L, 3L, completedTaskRun, claimedSuccessorProcessingTaskRun);
+
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(
+                Optional.of(completedTaskRun),
+                Optional.empty()
+        );
+
+        when(stateManager.getTaskRuns("workflow-run-1")).thenReturn(
+                Map.of(
+                        "task-1", completedTaskRun,
+                        "task-2", successorTaskRun
+                )
+        );
+
+        when(taskInputResolver.resolve(leftValue, "workflow-run-1")).thenReturn(5);
+        when(taskInputResolver.resolve(rightValue, "workflow-run-1")).thenReturn(10);
+        when(conditionEvaluator.evaluate(5, ConditionOperator.GREATER_THAN, 10)).thenReturn(false);
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-2"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(4L))).thenReturn(Optional.of(skippedSuccessorTaskRun));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L)).thenReturn(Optional.of(completedTaskRun));
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-2"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(4L));
+    }
+
+    @Test
+    void propagatesConditionSkipAcrossMultipleGenerations() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask compiledTask2 = mock(CompiledTask.class);
+        CompiledTask compiledTask3 = mock(CompiledTask.class);
+
+        TaskRunSnapshot taskRun1 = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun2Pending = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun2Skipped = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun3Pending = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun3Skipped = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun1Processing = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun2Processing = mock(TaskRunSnapshot.class);
+
+        prepareRunningWorkflow(workflowRun, compiledWorkflow);
+
+        when(compiledWorkflow.getSuccessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of("task-2"),
+                        "task-2", Set.of("task-3"),
+                        "task-3", Set.of()
+                )
+        );
+
+        when(compiledWorkflow.getPredecessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of(),
+                        "task-2", Set.of("task-1"),
+                        "task-3", Set.of("task-2")
+                )
+        );
+
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(
+                Map.of(
+                        "task-2", compiledTask2,
+                        "task-3", compiledTask3
+                )
+        );
+
+        when(compiledTask2.allowsSkippedPredecessors()).thenReturn(false);
+        when(compiledTask3.allowsSkippedPredecessors()).thenReturn(false);
+        when(taskRun1.getTaskRunStatus()).thenReturn(TaskRunStatus.SKIPPED);
+        when(taskRun1.getTaskSkipType()).thenReturn(TaskSkipType.CONDITION);
+        when(taskRun2Pending.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(taskRun2Pending.getVersion()).thenReturn(4L);
+        when(taskRun2Skipped.getTaskId()).thenReturn("task-2");
+        when(taskRun2Skipped.getTaskRunStatus()).thenReturn(TaskRunStatus.SKIPPED);
+        when(taskRun2Skipped.getTaskSkipType()).thenReturn(TaskSkipType.CONDITION);
+        when(taskRun2Skipped.getVersion()).thenReturn(5L);
+        when(taskRun3Pending.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(taskRun3Pending.getVersion()).thenReturn(6L);
+
+        prepareSuccessorProcessingClaim("task-1", 2L, 3L, taskRun1, taskRun1Processing);
+
+        when(taskRun2Processing.getVersion()).thenReturn(7L);
+        when(stateManager.tryClaimSuccessorProcessing("workflow-run-1", "task-2", "scheduler-1", currentTime, currentTime.plusSeconds(30), 5L)).thenReturn(Optional.of(taskRun2Processing));
+
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(
+                Optional.of(taskRun1),
+                Optional.of(taskRun2Skipped),
+                Optional.empty()
+        );
+
+        when(stateManager.getTaskRuns("workflow-run-1")).thenReturn(
+                Map.of(
+                        "task-1", taskRun1,
+                        "task-2", taskRun2Pending,
+                        "task-3", taskRun3Pending
+                ),
+                Map.of(
+                        "task-1", taskRun1,
+                        "task-2", taskRun2Skipped,
+                        "task-3", taskRun3Pending
+                )
+        );
+
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-2"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(4L))).thenReturn(Optional.of(taskRun2Skipped));
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(6L))).thenReturn(Optional.of(taskRun3Skipped));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L)).thenReturn(Optional.of(taskRun1));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-2", 7L)).thenReturn(Optional.of(taskRun2Skipped));
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-2"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(4L));
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(6L));
+    }
+
+    @Test
+    void propagatesFailureSkipAcrossMultipleGenerations() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask compiledTask2 = mock(CompiledTask.class);
+        CompiledTask compiledTask3 = mock(CompiledTask.class);
+
+        TaskRunSnapshot taskRun1 = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun2Pending = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun2Skipped = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun3Pending = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun3Skipped = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun1Processing = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot taskRun2Processing = mock(TaskRunSnapshot.class);
+
+        prepareRunningWorkflow(workflowRun, compiledWorkflow);
+
+        when(compiledWorkflow.getSuccessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of("task-2"),
+                        "task-2", Set.of("task-3"),
+                        "task-3", Set.of()
+                )
+        );
+
+        when(compiledWorkflow.getPredecessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of(),
+                        "task-2", Set.of("task-1"),
+                        "task-3", Set.of("task-2")
+                )
+        );
+
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(
+                Map.of(
+                        "task-2", compiledTask2,
+                        "task-3", compiledTask3
+                )
+        );
+
+        when(taskRun1.getTaskRunStatus()).thenReturn(TaskRunStatus.FAILED);
+        when(taskRun2Pending.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(taskRun2Pending.getVersion()).thenReturn(4L);
+        when(taskRun2Skipped.getTaskId()).thenReturn("task-2");
+        when(taskRun2Skipped.getTaskRunStatus()).thenReturn(TaskRunStatus.SKIPPED);
+        when(taskRun2Skipped.getTaskSkipType()).thenReturn(TaskSkipType.FAILURE);
+        when(taskRun2Skipped.getVersion()).thenReturn(5L);
+        when(taskRun3Pending.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(taskRun3Pending.getVersion()).thenReturn(6L);
+
+        prepareSuccessorProcessingClaim("task-1", 2L, 3L, taskRun1, taskRun1Processing);
+
+        when(taskRun2Processing.getVersion()).thenReturn(7L);
+        when(stateManager.tryClaimSuccessorProcessing("workflow-run-1", "task-2", "scheduler-1", currentTime, currentTime.plusSeconds(30), 5L)).thenReturn(Optional.of(taskRun2Processing));
+
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(
+                Optional.of(taskRun1),
+                Optional.of(taskRun2Skipped),
+                Optional.empty()
+        );
+
+        when(stateManager.getTaskRuns("workflow-run-1")).thenReturn(
+                Map.of(
+                        "task-1", taskRun1,
+                        "task-2", taskRun2Pending,
+                        "task-3", taskRun3Pending
+                ),
+                Map.of(
+                        "task-1", taskRun1,
+                        "task-2", taskRun2Skipped,
+                        "task-3", taskRun3Pending
+                )
+        );
+
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-2"), eq(TaskSkipType.FAILURE), anyString(), eq(currentTime), eq(4L))).thenReturn(Optional.of(taskRun2Skipped));
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.FAILURE), anyString(), eq(currentTime), eq(6L))).thenReturn(Optional.of(taskRun3Skipped));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L)).thenReturn(Optional.of(taskRun1));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-2", 7L)).thenReturn(Optional.of(taskRun2Skipped));
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-2"), eq(TaskSkipType.FAILURE), anyString(), eq(currentTime), eq(4L));
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.FAILURE), anyString(), eq(currentTime), eq(6L));
+    }
+
+    @Test
+    void allowsMergeWithSuccessfulAndConditionSkippedPredecessor() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask mergeCompiledTask = mock(CompiledTask.class);
+
+        TaskRunSnapshot succeededTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot conditionSkippedTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot mergeTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot claimedSuccessorProcessingTaskRun = mock(TaskRunSnapshot.class);
+
+        prepareRunningWorkflow(workflowRun, compiledWorkflow);
+        prepareMergeWorkflow(compiledWorkflow, mergeCompiledTask);
+
+        when(mergeCompiledTask.allowsSkippedPredecessors()).thenReturn(true);
+        when(succeededTaskRun.getTaskId()).thenReturn("task-1");
+        when(succeededTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.SUCCEEDED);
+        when(succeededTaskRun.getVersion()).thenReturn(2L);
+        when(conditionSkippedTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.SKIPPED);
+        when(conditionSkippedTaskRun.getTaskSkipType()).thenReturn(TaskSkipType.CONDITION);
+        when(mergeTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(mergeTaskRun.getVersion()).thenReturn(4L);
+
+        prepareSuccessorProcessingClaim("task-1", 2L, 3L, succeededTaskRun, claimedSuccessorProcessingTaskRun);
+
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(
+                Optional.of(succeededTaskRun),
+                Optional.empty()
+        );
+
+        when(stateManager.getTaskRuns("workflow-run-1")).thenReturn(
+                Map.of(
+                        "task-1", succeededTaskRun,
+                        "task-2", conditionSkippedTaskRun,
+                        "task-3", mergeTaskRun
+                )
+        );
+
+        when(stateManager.tryMarkTaskReady("workflow-run-1", "task-3", currentTime, 4L)).thenReturn(Optional.of(mergeTaskRun));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L)).thenReturn(Optional.of(succeededTaskRun));
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskReady("workflow-run-1", "task-3", currentTime, 4L);
+    }
+
+    @Test
+    void skipsMergeWithConditionSkippedPredecessorWhenNotAllowed() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask mergeCompiledTask = mock(CompiledTask.class);
+
+        TaskRunSnapshot succeededTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot conditionSkippedTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot mergeTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot skippedMergeTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot claimedSuccessorProcessingTaskRun = mock(TaskRunSnapshot.class);
+
+        prepareRunningWorkflow(workflowRun, compiledWorkflow);
+        prepareMergeWorkflow(compiledWorkflow, mergeCompiledTask);
+
+        when(mergeCompiledTask.allowsSkippedPredecessors()).thenReturn(false);
+        when(succeededTaskRun.getTaskId()).thenReturn("task-1");
+        when(succeededTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.SUCCEEDED);
+        when(succeededTaskRun.getVersion()).thenReturn(2L);
+        when(conditionSkippedTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.SKIPPED);
+        when(conditionSkippedTaskRun.getTaskSkipType()).thenReturn(TaskSkipType.CONDITION);
+        when(mergeTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(mergeTaskRun.getVersion()).thenReturn(4L);
+
+        prepareSuccessorProcessingClaim("task-1", 2L, 3L, succeededTaskRun, claimedSuccessorProcessingTaskRun);
+
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(
+                Optional.of(succeededTaskRun),
+                Optional.empty()
+        );
+
+        when(stateManager.getTaskRuns("workflow-run-1")).thenReturn(
+                Map.of(
+                        "task-1", succeededTaskRun,
+                        "task-2", conditionSkippedTaskRun,
+                        "task-3", mergeTaskRun
+                )
+        );
+
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(4L))).thenReturn(Optional.of(skippedMergeTaskRun));
+        when(stateManager.tryCompleteSuccessorProcessing("workflow-run-1", "task-1", 3L)).thenReturn(Optional.of(succeededTaskRun));
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-3"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(4L));
+        verify(stateManager, never()).tryMarkTaskReady(anyString(), eq("task-3"), any(), anyLong());
+    }
+
+    @Test
+    void marksConditionalRootReadyWhenConditionIsTrue() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask rootCompiledTask = mock(CompiledTask.class);
+
+        CompiledTaskCondition compiledTaskCondition = mock(CompiledTaskCondition.class);
+
+        CompiledValue leftValue = mock(CompiledValue.class);
+        CompiledValue rightValue = mock(CompiledValue.class);
+
+        TaskRunSnapshot rootTaskRun = mock(TaskRunSnapshot.class);
+
+        when(workflowRun.getWorkflowRunStatus()).thenReturn(WorkflowRunStatus.RUNNING);
+        when(workflowRun.getVersion()).thenReturn(1L);
+        when(compiledWorkflow.getRootTaskIds()).thenReturn(Set.of("task-1"));
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-1", rootCompiledTask));
+        when(rootCompiledTask.getCompiledTaskCondition()).thenReturn(compiledTaskCondition);
+        when(compiledTaskCondition.getLeftCompiledValue()).thenReturn(leftValue);
+        when(compiledTaskCondition.getRightCompiledValue()).thenReturn(rightValue);
+        when(compiledTaskCondition.getConditionOperator()).thenReturn(ConditionOperator.EQUALS);
+        when(rootTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(rootTaskRun.getVersion()).thenReturn(2L);
+
+        prepareWorkflow(workflowRun, compiledWorkflow);
+
+        when(stateManager.findNextExpiredAttempt("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.findNextExpiredSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.getTaskRun("workflow-run-1", "task-1")).thenReturn(rootTaskRun);
+        when(taskInputResolver.resolve(leftValue, "workflow-run-1")).thenReturn(true);
+        when(taskInputResolver.resolve(rightValue, "workflow-run-1")).thenReturn(true);
+        when(conditionEvaluator.evaluate(true, ConditionOperator.EQUALS, true)).thenReturn(true);
+        when(stateManager.tryMarkTaskReady("workflow-run-1", "task-1", currentTime, 2L)).thenReturn(Optional.of(rootTaskRun));
+        when(stateManager.tryPromoteNextEligibleRetry("workflow-run-1", currentTime)).thenReturn(Optional.empty());
+        when(stateManager.findNextReadyTask("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
+        whenTryCompleteReturnNotReady(workflowRun);
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskReady("workflow-run-1", "task-1", currentTime, 2L);
+    }
+
+    @Test
+    void skipsConditionalRootWhenConditionIsFalse() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        CompiledWorkflow compiledWorkflow = mock(CompiledWorkflow.class);
+
+        CompiledTask rootCompiledTask = mock(CompiledTask.class);
+
+        CompiledTaskCondition compiledTaskCondition = mock(CompiledTaskCondition.class);
+
+        CompiledValue leftValue = mock(CompiledValue.class);
+        CompiledValue rightValue = mock(CompiledValue.class);
+
+        TaskRunSnapshot rootTaskRun = mock(TaskRunSnapshot.class);
+        TaskRunSnapshot skippedRootTaskRun = mock(TaskRunSnapshot.class);
+
+        when(workflowRun.getWorkflowRunStatus()).thenReturn(WorkflowRunStatus.RUNNING);
+        when(workflowRun.getVersion()).thenReturn(1L);
+        when(compiledWorkflow.getRootTaskIds()).thenReturn(Set.of("task-1"));
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-1", rootCompiledTask));
+        when(rootCompiledTask.getCompiledTaskCondition()).thenReturn(compiledTaskCondition);
+        when(compiledTaskCondition.getLeftCompiledValue()).thenReturn(leftValue);
+        when(compiledTaskCondition.getRightCompiledValue()).thenReturn(rightValue);
+        when(compiledTaskCondition.getConditionOperator()).thenReturn(ConditionOperator.EQUALS);
+        when(rootTaskRun.getTaskRunStatus()).thenReturn(TaskRunStatus.PENDING);
+        when(rootTaskRun.getVersion()).thenReturn(2L);
+
+        prepareWorkflow(workflowRun, compiledWorkflow);
+
+        when(stateManager.findNextExpiredAttempt("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.findNextExpiredSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.getTaskRun("workflow-run-1", "task-1")).thenReturn(rootTaskRun);
+        when(taskInputResolver.resolve(leftValue, "workflow-run-1")).thenReturn(false);
+        when(taskInputResolver.resolve(rightValue, "workflow-run-1")).thenReturn(true);
+        when(conditionEvaluator.evaluate(false, ConditionOperator.EQUALS, true)).thenReturn(false);
+        when(stateManager.tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-1"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(2L))).thenReturn(Optional.of(skippedRootTaskRun));
+        when(stateManager.tryPromoteNextEligibleRetry("workflow-run-1", currentTime)).thenReturn(Optional.empty());
+        when(stateManager.findNextReadyTask("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
+        whenTryCompleteReturnNotReady(workflowRun);
+
+        scheduler.advanceWorkflow("workflow-run-1");
+
+        verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-1"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(2L));
+    }
+
     private TaskScheduler createScheduler() {
         return new TaskScheduler(clock, "scheduler-1", attemptLeasePolicy, successorProcessingLeasePolicy, retryDelayCalculator, conditionEvaluator, taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
     }
@@ -743,5 +1262,48 @@ class TaskSchedulerTest {
 
     private void whenTryCompleteReturnNotReady(WorkflowRunSnapshot workflowRun) {
         when(stateManager.tryCompleteWorkflowRun(eq("workflow-run-1"), any(), anyLong())).thenReturn(WorkflowCompletionResult.notReady(workflowRun));
+    }
+
+    private void prepareRunningWorkflow(WorkflowRunSnapshot workflowRun, CompiledWorkflow compiledWorkflow) {
+        when(workflowRun.getWorkflowRunStatus()).thenReturn(WorkflowRunStatus.RUNNING);
+        when(workflowRun.getVersion()).thenReturn(1L);
+        when(compiledWorkflow.getRootTaskIds()).thenReturn(Set.of());
+
+        prepareWorkflow(workflowRun, compiledWorkflow);
+
+        when(stateManager.findNextExpiredAttempt("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.findNextExpiredSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
+        when(stateManager.tryPromoteNextEligibleRetry("workflow-run-1", currentTime)).thenReturn(Optional.empty());
+        when(stateManager.findNextReadyTask("workflow-run-1")).thenReturn(Optional.empty());
+        whenTryCompleteReturnNotReady(workflowRun);
+    }
+
+    private void prepareSuccessorProcessingClaim(String taskId, long taskVersion, long claimedVersion, TaskRunSnapshot completedTask, TaskRunSnapshot claimedTask) {
+        when(completedTask.getTaskId()).thenReturn(taskId);
+        when(completedTask.getVersion()).thenReturn(taskVersion);
+        when(claimedTask.getVersion()).thenReturn(claimedVersion);
+        when(successorProcessingLeasePolicy.getInitialExpirationTime(currentTime)).thenReturn(currentTime.plusSeconds(30));
+        when(stateManager.tryClaimSuccessorProcessing("workflow-run-1", taskId, "scheduler-1", currentTime, currentTime.plusSeconds(30), taskVersion)).thenReturn(Optional.of(claimedTask));
+    }
+
+    private void prepareMergeWorkflow(CompiledWorkflow compiledWorkflow, CompiledTask mergeCompiledTask) {
+        when(compiledWorkflow.getSuccessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of("task-3"),
+                        "task-2", Set.of("task-3"),
+                        "task-3", Set.of()
+                )
+        );
+
+        when(compiledWorkflow.getPredecessors()).thenReturn(
+                Map.of(
+                        "task-1", Set.of(),
+                        "task-2", Set.of(),
+                        "task-3", Set.of("task-1", "task-2")
+                )
+        );
+
+        when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-3", mergeCompiledTask));
+        when(mergeCompiledTask.getCompiledTaskCondition()).thenReturn(null);
     }
 }
