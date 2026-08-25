@@ -27,22 +27,24 @@ public class ValueCompiler {
 
         String currentTaskId = context.getCurrentTaskId();
 
-        if (rawValue == null) {
+        if (valueSchema instanceof AnySchema) {
+            return compileAny(inputPath, rawValue, valueSchema, context);
+        } else if (rawValue == null) {
             return compileNull(inputPath, valueSchema, currentTaskId);
         } else if (rawValue instanceof String) {
             return compileString(inputPath, (String) rawValue, valueSchema, context);
         } else if (rawValue instanceof Map) {
-            if (!(valueSchema instanceof ObjectSchema)) {
+            if (valueSchema instanceof ObjectSchema) {
+                return compileObject(inputPath, (Map<?, ?>) rawValue, valueSchema, context);
+            } else {
                 throw new WorkflowCompilationException(inputPath + " has a map value but not an object schema");
             }
-
-            return compileObject(inputPath, (Map<?, ?>) rawValue, valueSchema, context);
         } else if (rawValue instanceof List) {
-            if (!(valueSchema instanceof ListSchema)) {
+            if (valueSchema instanceof ListSchema) {
+                return compileList(inputPath, (List<?>) rawValue, valueSchema, context);
+            } else {
                 throw new WorkflowCompilationException(inputPath + " has a list value but not a list schema");
             }
-
-            return compileList(inputPath, (List<?>) rawValue, valueSchema, context);
         } else {
             return compileLiteral(inputPath, rawValue, valueSchema, currentTaskId);
         }
@@ -88,6 +90,16 @@ public class ValueCompiler {
 
             if ((stringSchema.isRestricted())) {
                 if (!(stringSchema.getAllowedValues().contains(rawString))) {
+                    throw new WorkflowCompilationException("'" + context.getCurrentTaskId() + "' " + inputPath + " contains a string value not in the set of allowed values");
+                }
+            }
+
+            return new LiteralValue(rawString);
+        } else if (valueSchema instanceof AnySchema) {
+            AnySchema anySchema = (AnySchema) valueSchema;
+
+            if ((anySchema.isRestricted())) {
+                if (!(anySchema.getAllowedValues().contains(rawString))) {
                     throw new WorkflowCompilationException("'" + context.getCurrentTaskId() + "' " + inputPath + " contains a string value not in the set of allowed values");
                 }
             }
@@ -141,6 +153,24 @@ public class ValueCompiler {
         return new ObjectValue(compiledFields);
     }
 
+    private ObjectValue compileAnyObject(String inputPath, Map<?, ?> rawMap, TaskCompilationContext context) {
+        Map<String, CompiledValue> compiledFields = new LinkedHashMap<>();
+
+        for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+            if (!(entry.getKey() instanceof String)) {
+                throw new WorkflowCompilationException("'" + context.getCurrentTaskId() + "'" + inputPath + " contains an object field whose name is not a string");
+            }
+
+            String fieldName = (String) entry.getKey();
+
+            CompiledValue compiledValue = compile(inputPath + "." + fieldName, entry.getValue(), AnySchema.open(true), context);
+
+            compiledFields.put(fieldName, compiledValue);
+        }
+
+        return new ObjectValue(compiledFields);
+    }
+
     private ListValue compileList(String inputPath, List<?> rawList, ValueSchema valueSchema, TaskCompilationContext context) {
         ListSchema listSchema = (ListSchema) valueSchema;
 
@@ -156,6 +186,20 @@ public class ValueCompiler {
             String elementPath = inputPath + "[" + index + "]";
 
             CompiledValue compiledElement = compile(elementPath, rawList.get(index), elementSchema, context);
+
+            compiledElements.add(compiledElement);
+        }
+
+        return new ListValue(compiledElements);
+    }
+
+    private ListValue compileAnyList(String inputPath, List<?> rawList, TaskCompilationContext context) {
+        List<CompiledValue> compiledElements = new ArrayList<>();
+
+        for (int index = 0; index < rawList.size(); index++) {
+            String elementPath = inputPath + "[" + index + "]";
+
+            CompiledValue compiledElement = compile(elementPath, rawList.get(index), AnySchema.open(true), context);
 
             compiledElements.add(compiledElement);
         }
@@ -282,6 +326,20 @@ public class ValueCompiler {
         }
 
         return new OutputReference(referencedTaskId, outputName);
+    }
+
+    private CompiledValue compileAny(String inputPath, Object rawValue, ValueSchema valueSchema, TaskCompilationContext context) {
+        if (rawValue == null) {
+            return compileNull(inputPath, valueSchema, context.getCurrentTaskId());
+        } else if (rawValue instanceof String) {
+            return compileString(inputPath, (String) rawValue, valueSchema, context);
+        } else if (rawValue instanceof Map) {
+            return compileAnyObject(inputPath, (Map<?, ?>) rawValue, context);
+        } else if (rawValue instanceof List) {
+            return compileAnyList(inputPath, (List<?>) rawValue, context);
+        } else {
+            return compileLiteral(inputPath, rawValue, valueSchema, context.getCurrentTaskId());
+        }
     }
 
     private boolean isSchemaCompatible(ValueSchema inputSchema, ValueSchema outputSchema) {
