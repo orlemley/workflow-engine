@@ -42,6 +42,8 @@ src/
                     tasks/
                         DefaultTaskRegistryCreator.java
                         Built in task-specific classes
+                    ConditionOperator.java
+                    TaskCondition.java
                     TaskRegistry.java
                     TaskRegistryBuilder.java
                     TaskType.java
@@ -59,6 +61,7 @@ src/
                     TaskJson.java
                     DependencyJson.java
                     WorkflowJson.java
+                    TaskConditionJson.java
                 state/
                     ExecutionStateManager.java
                     CompiledWorkflowSnapshot.java
@@ -112,6 +115,9 @@ src/
                     ValueCompiler.java
                     ReferenceCollector.java
                     OutputReference.java
+                    CompiledTaskCondition.java
+                    CompiledConditionValue.java
+                    TaskConditionCompiler.java
                     value/
                         ValueSchema
                         AnySchema
@@ -164,6 +170,8 @@ src/
                     FailureTaskAttemptExecutionResult.java
                     TransitionsAttemptResult.java
                     WorkflowCompletionResult.java
+                    ConditionEvaluator.java
+                    TaskSkipType.java
                     
             resources/
                 db/

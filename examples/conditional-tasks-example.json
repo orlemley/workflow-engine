@@ -8,7 +8,7 @@
         "version": 1
       },
       "config": {
-        "path": "conditional-tasks-example.txt",
+        "path": "task-products/conditional-tasks-example.txt",
         "text": "success"
       }
     },
@@ -19,7 +19,7 @@
         "version": 1
       },
       "config": {
-        "path": "conditional-tasks-example.txt"
+        "path": "task-products/conditional-tasks-example.txt"
       }
     },
     {
