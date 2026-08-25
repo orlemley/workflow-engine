@@ -2,6 +2,7 @@ package engine.task.tasks.httprequest;
 
 import engine.execution.TaskOutputMapper;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -18,6 +19,6 @@ public class HttpRequestTaskOutputMapper implements TaskOutputMapper<HttpRequest
         outputMap.put("body", output.getBody());
         outputMap.put("headers", output.getHeaders());
 
-        return outputMap;
+        return Collections.unmodifiableMap(outputMap);
     }
 }
