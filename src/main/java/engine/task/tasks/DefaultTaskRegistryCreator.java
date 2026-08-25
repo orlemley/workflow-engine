@@ -1,14 +1,20 @@
 package engine.task.tasks;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import engine.compilation.ValueCompiler;
 import engine.execution.DefaultTaskFailureClassifier;
 import engine.task.TaskRegistry;
 import engine.task.TaskRegistryBuilder;
 import engine.task.TaskType;
 import engine.task.TaskTypeRegistration;
+import engine.task.tasks.httprequest.*;
+import engine.task.tasks.jsoncreate.*;
+import engine.task.tasks.jsonextract.*;
 import engine.task.tasks.printmessage.*;
 import engine.task.tasks.readfile.*;
 import engine.task.tasks.writefile.*;
+
+import java.net.http.HttpClient;
 
 public class DefaultTaskRegistryCreator {
     public TaskRegistry createRegistry() {
@@ -56,6 +62,45 @@ public class DefaultTaskRegistryCreator {
                         new WriteFileTaskOutputMapper(),
                         new WriteFileTaskAttemptExecutor(),
                         new WriteFileTaskFailureClassifier()
+                )
+        );
+
+        taskRegistryBuilder.register(
+                new TaskTypeRegistration<HttpRequestTaskInput, HttpRequestTaskOutput>(
+                        new TaskType("http.request", 1),
+                        HttpRequestTaskSchema.getInputSchema(),
+                        HttpRequestTaskSchema.getOutputSchema(),
+                        new HttpRequestTaskInputCompiler(HttpRequestTaskSchema.getInputSchema(), new ValueCompiler()),
+                        new HttpRequestTaskInputMapper(),
+                        new HttpRequestTaskOutputMapper(),
+                        new HttpRequestTaskAttemptExecutor(HttpClient.newHttpClient()),
+                        new HttpRequestTaskFailureClassifier()
+                )
+        );
+
+        taskRegistryBuilder.register(
+                new TaskTypeRegistration<JsonExtractTaskInput, JsonExtractTaskOutput>(
+                        new TaskType("json.extract", 1),
+                        JsonExtractTaskSchema.getInputSchema(),
+                        JsonExtractTaskSchema.getOutputSchema(),
+                        new JsonExtractTaskInputCompiler(JsonExtractTaskSchema.getInputSchema(), new ValueCompiler()),
+                        new JsonExtractTaskInputMapper(),
+                        new JsonExtractTaskOutputMapper(),
+                        new JsonExtractTaskAttemptExecutor(new ObjectMapper()),
+                        new JsonExtractTaskFailureClassifier()
+                )
+        );
+
+        taskRegistryBuilder.register(
+                new TaskTypeRegistration<JsonCreateTaskInput, JsonCreateTaskOutput>(
+                        new TaskType("json.create", 1),
+                        JsonCreateTaskSchema.getInputSchema(),
+                        JsonCreateTaskSchema.getOutputSchema(),
+                        new JsonCreateTaskInputCompiler(JsonCreateTaskSchema.getInputSchema(), new ValueCompiler()),
+                        new JsonCreateTaskInputMapper(),
+                        new JsonCreateTaskOutputMapper(),
+                        new JsonCreateTaskAttemptExecutor(new ObjectMapper()),
+                        new JsonCreateTaskFailureClassifier()
                 )
         );
 

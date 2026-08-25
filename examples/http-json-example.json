@@ -1,0 +1,55 @@
+{
+  "id": "http-json-example",
+  "tasks": [
+    {
+      "id": "task-1",
+      "type": {
+        "name": "http.request",
+        "version": 1
+      },
+      "retryPolicy": {
+        "strategy": "fixed-delay",
+        "maxAttempts": 2,
+        "initialDelayMs": 1000
+      },
+      "config": {
+        "method": "GET",
+        "url": "https://jsonplaceholder.typicode.com/todos/1"
+      }
+    },
+    {
+      "id": "task-2",
+      "type": {
+        "name": "json.extract",
+        "version": 1
+      },
+      "config": {
+        "json": "{{task-1.body}}",
+        "path": "title"
+      }
+    },
+    {
+      "id": "task-3",
+      "type": {
+        "name": "json.create",
+        "version": 1
+      },
+      "config": {
+        "value": {
+          "title": "{{task-2.value}}",
+          "source": "jsonplaceholder"
+        }
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "task-1",
+      "to": "task-2"
+    },
+    {
+      "from": "task-2",
+      "to": "task-3"
+    }
+  ]
+}

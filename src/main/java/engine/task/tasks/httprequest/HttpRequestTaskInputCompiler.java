@@ -2,6 +2,7 @@ package engine.task.tasks.httprequest;
 
 import engine.compilation.CompiledTaskInput;
 import engine.compilation.TaskCompilationContext;
+import engine.compilation.TaskInputCompiler;
 import engine.compilation.ValueCompiler;
 import engine.compilation.value.ObjectSchema;
 import engine.compilation.value.ObjectValue;
@@ -10,7 +11,7 @@ import engine.workflow.TaskDefinition;
 import java.util.HashMap;
 import java.util.Map;
 
-public class HttpRequestTaskInputCompiler {
+public class HttpRequestTaskInputCompiler implements TaskInputCompiler {
     private final ObjectSchema schema;
     private final ValueCompiler valueCompiler;
 
