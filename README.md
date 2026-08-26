@@ -357,6 +357,53 @@ Required config:
 }
 ```
 
+`http.request`
+
+Makes an http request and outputs the response.
+
+Required config:
+
+```text
+{
+    "method": "get",
+    "url": "https://example.com",
+    "headers": optional map,
+    "body": optional string,
+    "timeoutMs": 10000
+}
+```
+
+`json.extract`
+
+Gets the value associated with a path from a JSON string.
+
+Required config:
+
+```text
+{
+    "json": "\"values\": {\"text\": \"example text\"}",
+    "path": "values.text"
+}
+```
+
+`json.extract`
+
+Turns a value into a JSON string.
+
+Required config:
+
+```text
+{
+    "value": {
+        text: "example text",
+        example_data: {
+            numbers: [1, 2, 3],
+            message: "task-1 returned {{task-1.body}}"
+        }
+    }
+}
+```
+
 ---
 
 ## Retry Policies
@@ -457,7 +504,7 @@ mvn test
 
 This is an early-stage workflow engine project focused on demonstrating the core concepts of a workflow orchestration engine.
 
-Version 0.4 includes:
+Version 0.7 includes:
 
 - Dependency-aware scheduling
 - Parallel task execution
