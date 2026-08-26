@@ -1,0 +1,13 @@
+package workflow.engine.execution;
+
+public enum TaskFailurePhase {
+    ENGINE_CONFIGURATION,
+    INPUT_RESOLUTION,
+    INPUT_MAPPING,
+    INPUT_VALIDATION,
+    TASK_EXECUTION,
+    OUTPUT_MAPPING,
+    OUTPUT_VALIDATION,
+    RESULT_RECORDING,
+    LEASE_RECOVERY,
+}
