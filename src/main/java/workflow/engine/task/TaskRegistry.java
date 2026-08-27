@@ -1,9 +1,6 @@
 package workflow.engine.task;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
-import java.util.Collections;
+import java.util.*;
 
 public class TaskRegistry {
 
@@ -41,5 +38,9 @@ public class TaskRegistry {
 
     public Set<TaskType> getRegisteredTaskTypes() {
         return registrations.keySet();
+    }
+
+    public Collection<TaskTypeRegistration<?, ?>> getRegistrations() {
+        return registrations.values();
     }
 }
