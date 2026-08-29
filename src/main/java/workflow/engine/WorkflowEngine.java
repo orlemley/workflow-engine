@@ -1,5 +1,6 @@
 package workflow.engine;
 
+import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,15 +13,15 @@ import workflow.engine.state.TaskRunSnapshot;
 import workflow.engine.workflow.WorkflowDefinition;
 import workflow.engine.state.ExecutionStateManager;
 import workflow.engine.state.WorkflowRunSnapshot;
-import workflow.web.dto.workflow.WorkflowDefinitionDto;
 
 public class WorkflowEngine implements AutoCloseable {
     private final WorkflowCompiler workflowCompiler;
     private final ExecutionStateManager stateManager;
     private final WorkflowAdvanceDispatcher workflowAdvanceDispatcher;
     private final WorkflowEngineCloseables closeables;
+    private final Clock clock;
 
-    public WorkflowEngine(WorkflowCompiler workflowCompiler, ExecutionStateManager stateManager, WorkflowAdvanceDispatcher workflowAdvanceDispatcher, WorkflowEngineCloseables closeables) {
+    public WorkflowEngine(WorkflowCompiler workflowCompiler, ExecutionStateManager stateManager, WorkflowAdvanceDispatcher workflowAdvanceDispatcher, WorkflowEngineCloseables closeables, Clock clock) {
         if (workflowCompiler == null) {
             throw new IllegalArgumentException("Workflow compiler cannot be null");
         }
@@ -37,10 +38,15 @@ public class WorkflowEngine implements AutoCloseable {
             throw new IllegalArgumentException("Workflow engine closeables cannot be null");
         }
 
+        if (clock == null) {
+            throw new IllegalArgumentException("Clock cannot be null");
+        }
+
         this.workflowCompiler = workflowCompiler;
         this.stateManager = stateManager;
         this.workflowAdvanceDispatcher = workflowAdvanceDispatcher;
         this.closeables = closeables;
+        this.clock = clock;
     }
 
     public CompiledWorkflowSnapshot compileAndStoreWorkflow(WorkflowDefinition workflowDefinition) {
@@ -63,6 +69,15 @@ public class WorkflowEngine implements AutoCloseable {
         return submitStoredCompiledWorkflow(compiledWorkflowSnapshot.getCompiledWorkflowId());
     }
 
+    public WorkflowRunOperationResult startStoredCompiledWorkflow(String compiledWorkflowId) {
+        String workflowRunId = submitStoredCompiledWorkflow(compiledWorkflowId);
+
+        WorkflowRunSnapshot workflowRunSnapshot = getRun(workflowRunId);
+        Map<String, TaskRunSnapshot> taskRunSnapshots = getTaskRuns(workflowRunId);
+
+        return new WorkflowRunOperationResult(workflowRunSnapshot, taskRunSnapshots);
+    }
+
     public String submitStoredCompiledWorkflow(String compiledWorkflowId) {
         String workflowRunId = UUID.randomUUID().toString();
 
@@ -81,12 +96,34 @@ public class WorkflowEngine implements AutoCloseable {
         return stateManager.getCompiledWorkflow(compiledWorkflowId);
     }
 
+    public Map<String, WorkflowRunSnapshot> getRuns() {
+        return stateManager.getWorkflowRuns();
+    }
+
     public WorkflowRunSnapshot getRun(String workflowRunId) {
         return stateManager.getWorkflowRun(workflowRunId);
     }
 
     public Map<String, TaskRunSnapshot> getTaskRuns(String workflowRunId) {
         return stateManager.getTaskRuns(workflowRunId);
+    }
+
+    public WorkflowRunOperationResult getWorkflowRunAndTaskRuns(String workflowRunId) {
+        WorkflowRunSnapshot workflowRunSnapshot = getRun(workflowRunId);
+        Map<String, TaskRunSnapshot> taskRunSnapshots = getTaskRuns(workflowRunId);
+
+        return new WorkflowRunOperationResult(workflowRunSnapshot, taskRunSnapshots);
+    }
+
+    public WorkflowRunSnapshot cancelRun(String workflowRunId, String cancellationReason) {
+        return stateManager.cancelWorkflow(workflowRunId, cancellationReason, clock.instant());
+    }
+
+    public WorkflowRunOperationResult cancelWorkflowRunAndGetFullResult(String workflowId, String cancellationReason) {
+        WorkflowRunSnapshot workflowRunSnapshot = cancelRun(workflowId, cancellationReason);
+        Map<String, TaskRunSnapshot> taskRunSnapshots = getTaskRuns(workflowRunSnapshot.getWorkflowRunId());
+
+        return new WorkflowRunOperationResult(workflowRunSnapshot, taskRunSnapshots);
     }
 
     public WorkflowRunSnapshot awaitWorkflowCompletion(String workflowRunId) throws InterruptedException {

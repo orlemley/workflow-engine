@@ -72,7 +72,7 @@ public class WorkflowEngineBuilder {
 
         WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutor);
 
-        return new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, closeables);
+        return new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, closeables, clock);
     }
 
     public WorkflowEngineBuilder withExecutionStateManager(ExecutionStateManager stateManager) {
