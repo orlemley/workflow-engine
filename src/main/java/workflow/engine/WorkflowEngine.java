@@ -12,6 +12,7 @@ import workflow.engine.state.TaskRunSnapshot;
 import workflow.engine.workflow.WorkflowDefinition;
 import workflow.engine.state.ExecutionStateManager;
 import workflow.engine.state.WorkflowRunSnapshot;
+import workflow.web.dto.workflow.WorkflowDefinitionDto;
 
 public class WorkflowEngine implements AutoCloseable {
     private final WorkflowCompiler workflowCompiler;
@@ -42,6 +43,12 @@ public class WorkflowEngine implements AutoCloseable {
         this.closeables = closeables;
     }
 
+    public CompiledWorkflowSnapshot compileAndStoreWorkflow(WorkflowDefinition workflowDefinition) {
+        CompiledWorkflow compiledWorkflow = compile(workflowDefinition);
+
+        return stateManager.storeCompiledWorkflow(workflowDefinition.getId(), compiledWorkflow);
+    }
+
     public CompiledWorkflow compile(WorkflowDefinition workflowDefinition) {
         return workflowCompiler.compile(workflowDefinition);
     }
@@ -68,6 +75,10 @@ public class WorkflowEngine implements AutoCloseable {
         workflowAdvanceDispatcher.requestAdvance(workflowRunId);
 
         return workflowRunId;
+    }
+
+    public CompiledWorkflowSnapshot getCompiledWorkflow(String compiledWorkflowId) {
+        return stateManager.getCompiledWorkflow(compiledWorkflowId);
     }
 
     public WorkflowRunSnapshot getRun(String workflowRunId) {

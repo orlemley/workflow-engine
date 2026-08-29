@@ -1,9 +1,12 @@
 package workflow.web.controllers;
 
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
+import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.CreateWorkflowRequest;
 import workflow.web.dto.workflow.UpdateWorkflowRequest;
 import workflow.web.dto.workflow.WorkflowResponse;
+import workflow.web.exceptions.CouldNotCompileException;
 import workflow.web.services.WorkflowService;
 
 import java.util.List;
@@ -18,7 +21,7 @@ public class WorkflowController {
     }
 
     @PostMapping
-    public WorkflowResponse createWorkflow(@RequestBody CreateWorkflowRequest createWorkflowRequest) {
+    public WorkflowResponse createWorkflow(@Valid @RequestBody CreateWorkflowRequest createWorkflowRequest) {
         WorkflowResponse workflowCreationResponse = workflowService.createWorkflow(createWorkflowRequest);
 
         return workflowCreationResponse;
@@ -35,7 +38,7 @@ public class WorkflowController {
     }
 
     @PutMapping("/{workflowId}")
-    public WorkflowResponse saveWorkflow(@PathVariable String workflowId, @RequestBody UpdateWorkflowRequest saveWorkflowRequest) {
+    public WorkflowResponse saveWorkflow(@PathVariable String workflowId, @Valid @RequestBody UpdateWorkflowRequest saveWorkflowRequest) {
         WorkflowResponse workflowSaveResponse = workflowService.saveWorkflow(workflowId, saveWorkflowRequest);
 
         return workflowSaveResponse;
@@ -46,5 +49,12 @@ public class WorkflowController {
         boolean workflowDeletionResult = workflowService.deleteWorkflow(workflowId);
 
         return workflowDeletionResult;
+    }
+
+    @PostMapping("/{workflowId}/compile")
+    public CompiledWorkflowResponse compileWorkflow(@PathVariable String workflowId) {
+        CompiledWorkflowResponse compiledWorkflowResponse = workflowService.compileWorkflow(workflowId);
+
+        return compiledWorkflowResponse;
     }
 }

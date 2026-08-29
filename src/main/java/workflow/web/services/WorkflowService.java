@@ -1,19 +1,15 @@
 package workflow.web.services;
 
-import org.apache.catalina.Store;
 import org.springframework.stereotype.Service;
-import workflow.engine.task.TaskRegistry;
-import workflow.engine.task.TaskType;
-import workflow.engine.task.TaskTypeRegistration;
-import workflow.web.dto.tasktype.SchemaDto;
-import workflow.web.dto.tasktype.TaskTypeResponse;
-import workflow.web.dto.workflow.CreateWorkflowRequest;
-import workflow.web.dto.workflow.UpdateWorkflowRequest;
-import workflow.web.dto.workflow.WorkflowDefinitionDto;
-import workflow.web.dto.workflow.WorkflowResponse;
+import workflow.engine.WorkflowEngine;
+import workflow.engine.state.CompiledWorkflowSnapshot;
+import workflow.engine.workflow.WorkflowDefinition;
+import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
+import workflow.web.dto.workflow.*;
+import workflow.web.exceptions.CouldNotCompileException;
 import workflow.web.exceptions.WorkflowNotFoundException;
 import workflow.web.exceptions.WorkflowVersionConflictException;
-import workflow.web.mappers.SchemaMapper;
+import workflow.web.mappers.CompiledWorkflowMapper;
 import workflow.web.mappers.WorkflowDefinitionMapper;
 import workflow.web.persistence.StoredWorkflowDefinition;
 import workflow.web.persistence.UpdateStatus;
@@ -21,16 +17,37 @@ import workflow.web.persistence.WorkflowDefinitionRepository;
 import workflow.web.persistence.WorkflowUpdateResult;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 @Service
 public class WorkflowService {
+    private final WorkflowEngine workflowEngine;
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
+    private final WorkflowDefinitionMapper workflowDefinitionMapper;
+    private final CompiledWorkflowMapper compiledWorkflowMapper;
 
-    public WorkflowService(WorkflowDefinitionRepository workflowDefinitionRepository) {
+    public WorkflowService(WorkflowEngine workflowEngine, WorkflowDefinitionRepository workflowDefinitionRepository, WorkflowDefinitionMapper workflowDefinitionMapper, CompiledWorkflowMapper compiledWorkflowMapper) {
+        if (workflowEngine == null) {
+            throw new IllegalArgumentException("Workflow engine cannot be null");
+        }
+
+        if (workflowDefinitionRepository == null) {
+            throw new IllegalArgumentException("Workflow definition repository cannot be null");
+        }
+
+        if (workflowDefinitionMapper == null) {
+            throw new IllegalArgumentException("Workflow definition mapper cannot be null");
+        }
+
+        if (compiledWorkflowMapper == null) {
+            throw new IllegalArgumentException("Compiled workflow mapper cannot be null");
+        }
+
+        this.workflowEngine = workflowEngine;
         this.workflowDefinitionRepository = workflowDefinitionRepository;
+        this.workflowDefinitionMapper = workflowDefinitionMapper;
+        this.compiledWorkflowMapper = compiledWorkflowMapper;
     }
 
     public WorkflowResponse createWorkflow(CreateWorkflowRequest createWorkflowRequest) {
@@ -85,6 +102,28 @@ public class WorkflowService {
         boolean deleted = workflowDefinitionRepository.deleteWorkflowDefinition(workflowId);
 
         return deleted;
+    }
+
+    public CompiledWorkflowResponse compileWorkflow(String workflowId) {
+        Optional<StoredWorkflowDefinition> optionalStoredWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinition(workflowId);
+
+        if (optionalStoredWorkflowDefinition.isEmpty()) {
+            throw new WorkflowNotFoundException(workflowId);
+        }
+
+        StoredWorkflowDefinition storedWorkflowDefinition = optionalStoredWorkflowDefinition.get();
+
+        WorkflowDefinition workflowDefinition = workflowDefinitionMapper.convertToWorkflowDefinition(storedWorkflowDefinition.getWorkflowDefinition(), workflowId);
+
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot;
+
+        try {
+            compiledWorkflowSnapshot = workflowEngine.compileAndStoreWorkflow(workflowDefinition);
+        } catch (Exception exception) {
+            throw new CouldNotCompileException(workflowId);
+        }
+
+        return compiledWorkflowMapper.convertToCompiledWorkflowResponse(compiledWorkflowSnapshot);
     }
 
     private WorkflowResponse convertToWorkflowResponse(StoredWorkflowDefinition storedWorkflowDefinition) {

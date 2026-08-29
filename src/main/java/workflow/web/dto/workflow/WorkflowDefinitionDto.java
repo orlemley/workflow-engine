@@ -1,5 +1,7 @@
 package workflow.web.dto.workflow;
 
+import workflow.web.dto.DependencyDto;
+
 import java.util.List;
 
 public class WorkflowDefinitionDto {
