@@ -216,6 +216,23 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
+    public Map<String, WorkflowRunSnapshot> getWorkflowRuns() {
+        lock.lock();
+
+        try {
+            Map<String, WorkflowRunSnapshot> workflowRunSnapshots = new LinkedHashMap<>();
+
+            for (Map.Entry<String, MutableWorkflowRun> entry : workflowRuns.entrySet()) {
+                workflowRunSnapshots.put(entry.getKey(), entry.getValue().getSnapshot());
+            }
+
+            return workflowRunSnapshots;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
     public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Instant startTime, long expectedVersion) {
         if (workflowRunId == null) {
             throw new IllegalArgumentException("Workflow run id cannot be null");
