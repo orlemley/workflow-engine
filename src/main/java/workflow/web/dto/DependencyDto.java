@@ -1,4 +1,4 @@
-package workflow.web.dto.workflow;
+package workflow.web.dto;
 
 public class DependencyDto {
     public String from;

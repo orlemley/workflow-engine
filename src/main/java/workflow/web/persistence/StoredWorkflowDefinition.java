@@ -15,6 +15,13 @@ public class StoredWorkflowDefinition {
     private final WorkflowLayoutDto workflowLayout;
 
     public StoredWorkflowDefinition(String id, String name, long version, Instant creationTime, Instant updateTime, WorkflowDefinitionDto workflowDefinition, WorkflowLayoutDto workflowLayout) {
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("Workflow id cannot be null or blank");
+        }
+
+        if (name == null || name.isBlank()) {
+            throw new IllegalArgumentException("Workflow name cannot be null or blank");
+        }
         this.id = id;
         this.name = name;
         this.version = version;

@@ -18,6 +18,14 @@ public class TaskTypeService {
     private final SchemaMapper schemaMapper;
 
     public TaskTypeService(TaskRegistry taskRegistry, SchemaMapper schemaMapper) {
+        if (taskRegistry == null) {
+            throw new IllegalArgumentException("Task registry cannot be null");
+        }
+
+        if (schemaMapper == null) {
+            throw new IllegalArgumentException("Schema mapper cannot be null");
+        }
+
         this.taskRegistry = taskRegistry;
         this.schemaMapper = schemaMapper;
     }
