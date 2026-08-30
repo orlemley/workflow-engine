@@ -1514,6 +1514,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskRun.setLastFailure(taskFailure);
             taskRun.setNextAttemptTime(nextAttemptTime);
             taskRun.setOutput(null);
+            taskRun.incrementFailedExecutionCount();
             taskRun.incrementVersion();
 
             PriorityQueue<RetryWaitEntry> retryWaitEntries = retryWaitEntriesByWorkflowRunId.get(workflowRunId);
@@ -1686,6 +1687,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskRun.setLastFailure(taskFailure);
             taskRun.setNextAttemptTime(nextAttemptTime);
             taskRun.setOutput(null);
+            taskRun.incrementLeaseRecoveryCount();
             taskRun.incrementVersion();
 
             PriorityQueue<RetryWaitEntry> retryWaitEntries = retryWaitEntriesByWorkflowRunId.get(workflowRunId);
@@ -1789,6 +1791,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskRun.setOutput(null);
             taskRun.setNextAttemptTime(null);
             taskRun.setCompletionTime(completionTime);
+            taskRun.incrementLeaseRecoveryCount();
             taskRun.incrementVersion();
 
             return Optional.of(new TaskAttemptSnapshotResult(taskRun.getSnapshot(), taskAttempt.getSnapshot()));
@@ -2407,6 +2410,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             taskRun.setOutput(null);
             taskRun.setNextAttemptTime(null);
             taskRun.setCompletionTime(completionTime);
+            taskRun.incrementFailedExecutionCount();
             taskRun.incrementVersion();
 
             return Optional.of(taskRun.getSnapshot());

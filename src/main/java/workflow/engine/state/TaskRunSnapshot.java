@@ -11,6 +11,8 @@ public class TaskRunSnapshot {
     private final TaskRunStatus taskRunStatus;
     private final SuccessorProcessingStatus successorProcessingStatus;
     private final int attemptCount;
+    private final int failedExecutionCount;
+    private final int leaseRecoveryCount;
     private final String idempotencyKey;
     private final Map<String, Object> resolvedInput;
     private final Map<String, Object> output;
@@ -28,7 +30,7 @@ public class TaskRunSnapshot {
 
     private final long version;
 
-    public TaskRunSnapshot(String workflowRunId, String taskId, TaskRunStatus taskRunStatus, SuccessorProcessingStatus successorProcessingStatus, int attemptCount, String idempotencyKey, Map<String, Object> resolvedInput, Map<String, Object> output, TaskFailure lastFailure, String schedulerId, Instant successorProcessingLeaseExpirationTime, Instant nextAttemptTime, Instant creationTime, Instant readyTime, Instant startTime, Instant completionTime, TaskSkipType taskSkipType, String skipReason, String cancellationReason,  long version) {
+    public TaskRunSnapshot(String workflowRunId, String taskId, TaskRunStatus taskRunStatus, SuccessorProcessingStatus successorProcessingStatus, int attemptCount, int failedExecutionCount, int leaseRecoveryCount, String idempotencyKey, Map<String, Object> resolvedInput, Map<String, Object> output, TaskFailure lastFailure, String schedulerId, Instant successorProcessingLeaseExpirationTime, Instant nextAttemptTime, Instant creationTime, Instant readyTime, Instant startTime, Instant completionTime, TaskSkipType taskSkipType, String skipReason, String cancellationReason,  long version) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
@@ -49,6 +51,14 @@ public class TaskRunSnapshot {
             throw new IllegalArgumentException("Attempt count cannot be less than 0");
         }
 
+        if (failedExecutionCount < 0) {
+            throw new IllegalArgumentException("Failed execution count cannot be less than 0");
+        }
+
+        if (leaseRecoveryCount < 0) {
+            throw new IllegalArgumentException("Lease recovery count cannot be less than 0");
+        }
+
         if (version < 0) {
             throw new IllegalArgumentException("Task run version cannot be less than 1");
         }
@@ -58,6 +68,8 @@ public class TaskRunSnapshot {
         this.taskRunStatus = taskRunStatus;
         this.successorProcessingStatus = successorProcessingStatus;
         this.attemptCount = attemptCount;
+        this.failedExecutionCount = failedExecutionCount;
+        this.leaseRecoveryCount = leaseRecoveryCount;
         this.idempotencyKey = idempotencyKey;
         this.resolvedInput = resolvedInput;
         this.output = output == null ? Map.of() : output;
@@ -93,6 +105,14 @@ public class TaskRunSnapshot {
 
     public int getAttemptCount() {
         return attemptCount;
+    }
+
+    public int getFailedExecutionCount() {
+        return failedExecutionCount;
+    }
+
+    public int getLeaseRecoveryCount() {
+        return leaseRecoveryCount;
     }
 
     public String getIdempotencyKey() {

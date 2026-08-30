@@ -7,4 +7,6 @@ public interface TaskLeasePolicy {
     Instant getInitialExpirationTime(Instant startTime);
 
     Instant getRenewalExpirationTime(Instant currentTime, TaskAttemptSnapshot taskAttempt);
+
+    int getMaxLeaseRecoveries();
 }

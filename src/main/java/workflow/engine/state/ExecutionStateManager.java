@@ -33,6 +33,8 @@ public interface ExecutionStateManager {
 
     Map<String, WorkflowRunSnapshot> getWorkflowRuns();
 
+    List<String> getStartedWorkflowRunIds();
+
     Optional<WorkflowRunSnapshot> tryStartWorkflowRun(
             String workflowRunId,
             Instant startTime,

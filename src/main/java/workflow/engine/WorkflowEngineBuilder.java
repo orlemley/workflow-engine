@@ -41,7 +41,7 @@ public class WorkflowEngineBuilder {
 
         String schedulerId = UUID.randomUUID().toString();
 
-        TaskLeasePolicy attemptLeasePolicy = new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20));
+        TaskLeasePolicy attemptLeasePolicy = new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20), 5);
         TaskLeasePolicy successorProcessingLeasePolicy = new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20));
 
         ScheduledExecutorService scheduledExecutor = Executors.newSingleThreadScheduledExecutor();

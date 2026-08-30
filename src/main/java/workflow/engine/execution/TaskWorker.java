@@ -183,6 +183,7 @@ public class TaskWorker {
 
         long resolvedInputTaskRunVersion = resolvedInputTaskRunSnapshot.getVersion();
 
+        int failedExecutionCount = resolvedInputTaskRunSnapshot.getFailedExecutionCount();
         int attemptNumber = resolvedInputTaskAttemptSnapshot.getAttemptNumber();
         int maxAttempts = retryPolicy.getMaxAttempts();
 
@@ -197,7 +198,7 @@ public class TaskWorker {
 
             Instant failureTime = clock.instant();
 
-            Duration retryDelay = retryDelayCalculator.calculate(retryPolicy, attemptNumber);
+            Duration retryDelay = retryDelayCalculator.calculate(retryPolicy, failedExecutionCount);
 
             AttemptLeaseFinalResult executionFailureLeaseFinalResult = attemptLeaseController.stopAndGetFinalResult();
 
@@ -205,7 +206,7 @@ public class TaskWorker {
                 return;
             }
 
-            if (attemptNumber < maxAttempts) {
+            if (failedExecutionCount + 1 < maxAttempts) {
                 Optional<TaskRunSnapshot> optionalMarkedRetryTaskRun = stateManager.tryMarkAttemptWaitingForRetry(attemptId, workerId, unclassifiedTaskExecutorFailure, failureTime, failureTime.plus(retryDelay), resolvedInputTaskRunVersion, attemptLeaseController.getLatestAttemptVersion());
 
                 if (optionalMarkedRetryTaskRun.isPresent()) {
@@ -243,7 +244,7 @@ public class TaskWorker {
 
             switch (retryability) {
                 case RETRYABLE, UNKNOWN:
-                    if (attemptNumber < maxAttempts) {
+                    if (failedExecutionCount + 1 < maxAttempts) {
                         Optional<TaskRunSnapshot> optionalMarkedRetryTaskRun = stateManager.tryMarkAttemptWaitingForRetry(attemptId, workerId, taskExecutionFailure, completionTime, completionTime.plus(retryDelay), resolvedInputTaskRunVersion, finalRenewalVersion);
 
                         if (optionalMarkedRetryTaskRun.isPresent()) {

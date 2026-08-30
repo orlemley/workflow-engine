@@ -3,15 +3,12 @@ package workflow.engine.execution;
 import workflow.engine.compilation.CompiledTask;
 import workflow.engine.compilation.CompiledTaskCondition;
 import workflow.engine.compilation.CompiledWorkflow;
-import workflow.engine.policy.RetryDelayCalculator;
-import workflow.engine.policy.RetryPolicy;
 import workflow.engine.policy.TaskLeasePolicy;
 import workflow.engine.resolution.TaskInputResolver;
 import workflow.engine.state.*;
 import workflow.engine.task.ConditionOperator;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.RejectedExecutionException;
@@ -21,14 +18,13 @@ public class TaskScheduler {
     private final String schedulerId;
     private final TaskLeasePolicy attemptLeasePolicy;
     private final TaskLeasePolicy successorProcessingLeasePolicy;
-    private final RetryDelayCalculator retryDelayCalculator;
     private final ConditionEvaluator conditionEvaluator;
     private final TaskInputResolver taskInputResolver;
     private final ExecutionStateManager stateManager;
     private final WorkflowWakeUpService workflowWakeUpService;
     private final TaskDispatcher taskDispatcher;
 
-    public TaskScheduler(Clock clock, String schedulerId, TaskLeasePolicy attemptLeasePolicy, TaskLeasePolicy successorProcessingLeasePolicy, RetryDelayCalculator retryDelayCalculator,ConditionEvaluator conditionEvaluator, TaskInputResolver taskInputResolver, ExecutionStateManager stateManager, WorkflowWakeUpService workflowWakeUpService, TaskDispatcher taskDispatcher) {
+    public TaskScheduler(Clock clock, String schedulerId, TaskLeasePolicy attemptLeasePolicy, TaskLeasePolicy successorProcessingLeasePolicy, ConditionEvaluator conditionEvaluator, TaskInputResolver taskInputResolver, ExecutionStateManager stateManager, WorkflowWakeUpService workflowWakeUpService, TaskDispatcher taskDispatcher) {
         if (clock == null) {
             throw new IllegalArgumentException("Clock cannot be null");
         }
@@ -43,10 +39,6 @@ public class TaskScheduler {
 
         if (successorProcessingLeasePolicy == null) {
             throw new IllegalArgumentException("Successor processing lease policy cannot be null");
-        }
-
-        if (retryDelayCalculator == null) {
-            throw new IllegalArgumentException("Retry delay calculator cannot be null");
         }
 
         if (conditionEvaluator == null) {
@@ -73,7 +65,6 @@ public class TaskScheduler {
         this.schedulerId = schedulerId;
         this.attemptLeasePolicy = attemptLeasePolicy;
         this.successorProcessingLeasePolicy = successorProcessingLeasePolicy;
-        this.retryDelayCalculator = retryDelayCalculator;
         this.conditionEvaluator = conditionEvaluator;
         this.taskInputResolver = taskInputResolver;
         this.stateManager = stateManager;
@@ -115,25 +106,19 @@ public class TaskScheduler {
                     throw new IllegalStateException("Compiled task is null for task '" + expiredAttemptTaskId + "' with expired attempt '" + expiredAttemptId + "'");
                 }
 
-                RetryPolicy retryPolicy = expiredAttemptCompiledTask.getRetryPolicy();
-
                 TaskFailure attemptRecoveryFailure = new TaskFailure(TaskFailureType.ENGINE, TaskFailurePhase.LEASE_RECOVERY, Retryability.RETRYABLE, "EXPIRED_ATTEMPT_LEASE_FAILURE", "Task '" + expiredAttemptTaskId + "' attempt '" + expiredAttemptId + "' lease expired and needed to be recovered", null, null);
 
                 long expiredAttemptTaskRunVersion = expiredAttemptTaskRunSnapshot.getVersion();
                 long expiredAttemptVersion = expiredAttemptSnapshot.getVersion();
 
-                int attemptNumber = expiredAttemptSnapshot.getAttemptNumber();
+                int leaseRecoveryCount = expiredAttemptTaskRunSnapshot.getLeaseRecoveryCount();
 
                 Instant completionTime = clock.instant();
-                Duration retryDelay = retryDelayCalculator.calculate(retryPolicy, attemptNumber);
-                Instant nextAttemptTime = completionTime.plus(retryDelay);
 
                 Optional<TaskAttemptSnapshotResult> optionalAttemptRecoveryResult;
 
-                if (attemptNumber < retryPolicy.getMaxAttempts()) {
-                    optionalAttemptRecoveryResult = stateManager.tryRecoverExpiredAttemptForRetry(expiredAttemptId, attemptRecoveryFailure, completionTime, nextAttemptTime, expiredAttemptTaskRunVersion, expiredAttemptVersion);
-
-                    workflowWakeUpService.requestScheduledAdvance(workflowRunId, nextAttemptTime);
+                if (leaseRecoveryCount < attemptLeasePolicy.getMaxLeaseRecoveries()) {
+                    optionalAttemptRecoveryResult = stateManager.tryRecoverExpiredAttemptForRetry(expiredAttemptId, attemptRecoveryFailure, completionTime, completionTime, expiredAttemptTaskRunVersion, expiredAttemptVersion);
                 } else {
                     optionalAttemptRecoveryResult = stateManager.tryRecoverExpiredAttemptForPermanentFailure(expiredAttemptId, attemptRecoveryFailure, completionTime, expiredAttemptTaskRunVersion, expiredAttemptVersion);
                 }

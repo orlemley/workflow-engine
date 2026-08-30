@@ -19,6 +19,8 @@ class MutableTaskRun {
     private TaskRunStatus taskRunStatus;
     private SuccessorProcessingStatus successorProcessingStatus;
     private int attemptCount;
+    private int failedExecutionCount;
+    private int leaseRecoveryCount;
     private Map<String, Object> resolvedInput;
     private Map<String, Object> output;
     private TaskFailure lastFailure;
@@ -57,6 +59,8 @@ class MutableTaskRun {
         this.taskRunStatus = TaskRunStatus.PENDING;
         this.successorProcessingStatus = SuccessorProcessingStatus.NOT_REQUIRED;
         this.attemptCount = 0;
+        this.failedExecutionCount = 0;
+        this.leaseRecoveryCount = 0;
         this.version = 0;
     }
 
@@ -67,6 +71,8 @@ class MutableTaskRun {
                 taskRunStatus,
                 successorProcessingStatus,
                 attemptCount,
+                failedExecutionCount,
+                leaseRecoveryCount,
                 idempotencyKey,
                 resolvedInput,
                 output,
@@ -99,6 +105,14 @@ class MutableTaskRun {
 
     int getAttemptCount() {
         return attemptCount;
+    }
+
+    int getFailedExecutionCount() {
+        return failedExecutionCount;
+    }
+
+    int getLeaseRecoveryCount() {
+        return leaseRecoveryCount;
     }
 
     Map<String, Object> getResolvedInput() {
@@ -139,6 +153,14 @@ class MutableTaskRun {
 
     void setAttemptCount(int attemptCount) {
         this.attemptCount = attemptCount;
+    }
+
+    void incrementFailedExecutionCount() {
+        this.failedExecutionCount++;
+    }
+
+    void incrementLeaseRecoveryCount() {
+        this.leaseRecoveryCount++;
     }
 
     void setResolvedInput(Map<String, Object> resolvedInput) {
