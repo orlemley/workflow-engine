@@ -2344,7 +2344,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
         lock.lock();
 
         try {
-            List<Instant> workflowWakeUpTimes = new ArrayList<>();
+            Set<Instant> workflowWakeUpTimes = new LinkedHashSet<>();
 
             PriorityQueue<RetryWaitEntry> workflowRunRetryWaitEntries = retryWaitEntriesByWorkflowRunId.get(workflowRunId);
 
@@ -2418,7 +2418,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
                 workflowWakeUpTimes.add(leaseExpirationTime);
             }
 
-            return workflowWakeUpTimes;
+            return new ArrayList<>(workflowWakeUpTimes);
         } finally {
             lock.unlock();
         }

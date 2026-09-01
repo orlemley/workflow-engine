@@ -7,6 +7,7 @@ import workflow.engine.compilation.WorkflowCompiler;
 import workflow.engine.execution.AttemptHeartbeatService;
 import workflow.engine.execution.TaskDispatcher;
 import workflow.engine.execution.WorkflowAdvanceDispatcher;
+import workflow.engine.execution.WorkflowWakeUpService;
 import workflow.engine.state.CompiledWorkflowSnapshot;
 import workflow.engine.state.ExecutionStateManager;
 import workflow.engine.state.WorkflowRunSnapshot;
@@ -14,6 +15,9 @@ import workflow.engine.workflow.WorkflowDefinition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -24,9 +28,11 @@ class WorkflowEngineTest {
     private WorkflowCompiler workflowCompiler;
     private ExecutionStateManager stateManager;
     private WorkflowAdvanceDispatcher workflowAdvanceDispatcher;
+    private WorkflowWakeUpService workflowWakeUpService;
     private TaskDispatcher taskDispatcher;
     private AttemptHeartbeatService attemptHeartbeatService;
     private ScheduledExecutorService scheduledExecutorService;
+    private Clock clock;
     private WorkflowEngine workflowEngine;
 
     @BeforeEach
@@ -34,11 +40,13 @@ class WorkflowEngineTest {
         workflowCompiler = mock(WorkflowCompiler.class);
         stateManager = mock(ExecutionStateManager.class);
         workflowAdvanceDispatcher = mock(WorkflowAdvanceDispatcher.class);
+        workflowWakeUpService = mock(WorkflowWakeUpService.class);
         taskDispatcher = mock(TaskDispatcher.class);
         attemptHeartbeatService = mock(AttemptHeartbeatService.class);
         scheduledExecutorService = mock(ScheduledExecutorService.class);
+        clock = mock(Clock.class);
         WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutorService);
-        workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, closeables);
+        workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, workflowWakeUpService, closeables, clock);
     }
 
     @Test
@@ -231,6 +239,33 @@ class WorkflowEngineTest {
 
         verifyNoInteractions(workflowCompiler);
         verify(stateManager, never()).storeCompiledWorkflow(anyString(), any(CompiledWorkflow.class));
+    }
+
+    @Test
+    void schedulesStartupWakeUps() {
+        Instant firstWorkflowWakeUpTime = Instant.parse("2026-01-01T12:00:00Z");
+        Instant secondWorkflowFirstWakeUpTime = Instant.parse("2026-01-01T12:00:10Z");
+        Instant secondWorkflowSecondWakeUpTime = Instant.parse("2026-01-01T12:00:20Z");
+
+        when(stateManager.getStartedWorkflowRunIds()).thenReturn(List.of("workflow-run-1", "workflow-run-2"));
+        when(stateManager.getWorkflowWakeUpTimes("workflow-run-1")).thenReturn(List.of(firstWorkflowWakeUpTime));
+        when(stateManager.getWorkflowWakeUpTimes("workflow-run-2")).thenReturn(List.of(secondWorkflowFirstWakeUpTime, secondWorkflowSecondWakeUpTime));
+
+        workflowEngine.scheduleStartupWakeUps();
+
+        verify(workflowWakeUpService).requestScheduledAdvance("workflow-run-1", firstWorkflowWakeUpTime);
+        verify(workflowWakeUpService).requestScheduledAdvance("workflow-run-2", secondWorkflowFirstWakeUpTime);
+        verify(workflowWakeUpService).requestScheduledAdvance("workflow-run-2", secondWorkflowSecondWakeUpTime);
+    }
+
+    @Test
+    void advancesStartedWorkflowRuns() {
+        when(stateManager.getStartedWorkflowRunIds()).thenReturn(List.of("workflow-run-1", "workflow-run-2"));
+
+        workflowEngine.advanceStartedWorkflowRuns();
+
+        verify(workflowAdvanceDispatcher).requestAdvance("workflow-run-1");
+        verify(workflowAdvanceDispatcher).requestAdvance("workflow-run-2");
     }
 
     @Test

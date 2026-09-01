@@ -62,7 +62,7 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, RetryPolicy.none());
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         Map<String, Object> resolvedInput = Map.of("exampleInput", "example text");
 
@@ -89,7 +89,7 @@ class TaskWorkerTest {
         TaskType taskType = new TaskType("example", 1);
 
         CompiledTask compiledTask = createCompiledTask(taskType, RetryPolicy.none());
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         when(inputResolver.resolve(compiledTask.getCompiledTaskInput(), "workflow-run-1")).thenThrow(new RuntimeException("resolution failed"));
 
@@ -110,7 +110,7 @@ class TaskWorkerTest {
         TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput> registration = TestHelpers.createBasicTestRegistration(taskType);
 
         CompiledTask compiledTask = createCompiledTask(taskType, RetryPolicy.none());
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         Map<String, Object> resolvedInput = Map.of("exampleInput", "example text");
 
@@ -136,7 +136,7 @@ class TaskWorkerTest {
         TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput> registration = mock(TaskTypeRegistration.class);
 
         CompiledTask compiledTask = createCompiledTask(taskType, RetryPolicy.none());
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         Map<String, Object> resolvedInput = Map.of("exampleInput", "example text");
 
@@ -169,7 +169,7 @@ class TaskWorkerTest {
         TaskTypeRegistration<ExampleTaskInput, ExampleTaskOutput> registration = TestHelpers.createBasicTestRegistration(taskType);
 
         CompiledTask compiledTask = createCompiledTask(taskType, RetryPolicy.none());
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
         TaskAttemptSnapshotResult resolvedInputRecordingResult = createRecordedInputResult();
 
         Map<String, Object> resolvedInput = Map.of("exampleInput", "example text");
@@ -200,7 +200,7 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, retryPolicy);
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         TaskAttemptSnapshotResult resolvedInputRecordingResult = createRecordedInputResult();
 
@@ -248,13 +248,15 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, retryPolicy);
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(4);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(4, 3);
 
         TaskRunSnapshot recordedInputTaskRun = mock(TaskRunSnapshot.class);
         TaskAttemptSnapshot recordedInputTaskAttempt = mock(TaskAttemptSnapshot.class);
 
         when(recordedInputTaskRun.getWorkflowRunId()).thenReturn("workflow-run-1");
         when(recordedInputTaskRun.getTaskId()).thenReturn("task-1");
+        when(recordedInputTaskRun.getIdempotencyKey()).thenReturn("workflow-run-1:task-1");
+        when(recordedInputTaskRun.getFailedExecutionCount()).thenReturn(3);
         when(recordedInputTaskRun.getVersion()).thenReturn(2L);
 
         when(recordedInputTaskAttempt.getAttemptId()).thenReturn("attempt-1");
@@ -306,7 +308,7 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, retryPolicy);
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         TaskAttemptSnapshotResult resolvedInputRecordingResult = createRecordedInputResult();
 
@@ -348,7 +350,7 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, retryPolicy);
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         TaskAttemptSnapshotResult resolvedInputRecordingResult = createRecordedInputResult();
 
@@ -400,7 +402,7 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, RetryPolicy.none());
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         Map<String, Object> resolvedInput = Map.of("exampleInput", "example text");
 
@@ -436,6 +438,7 @@ class TaskWorkerTest {
         when(taskRun.getWorkflowRunId()).thenReturn("workflow-run-1");
 
         when(taskRun.getTaskId()).thenReturn("task-1");
+        when(taskRun.getIdempotencyKey()).thenReturn("workflow-run-1:task-1");
         when(taskRun.getVersion()).thenReturn(1L);
         when(taskRun.getResolvedInput()).thenReturn(originalResolvedInput);
 
@@ -466,7 +469,7 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, retryPolicy);
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         TaskAttemptSnapshotResult resolvedInputRecordingResult = createRecordedInputResult();
 
@@ -502,7 +505,7 @@ class TaskWorkerTest {
 
         CompiledTask compiledTask = createCompiledTask(taskType, retryPolicy);
 
-        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1);
+        TaskAttemptSnapshotResult claimedTask = createClaimedTask(1, 0);
 
         TaskAttemptSnapshotResult resolvedInputRecordingResult = createRecordedInputResult();
 
@@ -528,14 +531,16 @@ class TaskWorkerTest {
         return new CompiledTask("task-1", taskType, compiledTaskInput, retryPolicy, null, false);
     }
 
-    private TaskAttemptSnapshotResult createClaimedTask(int attemptNumber) {
+    private TaskAttemptSnapshotResult createClaimedTask(int attemptNumber, int failedExecutionCount) {
         TaskRunSnapshot taskRun = mock(TaskRunSnapshot.class);
         TaskAttemptSnapshot taskAttempt = mock(TaskAttemptSnapshot.class);
 
         when(taskRun.getWorkflowRunId()).thenReturn("workflow-run-1");
         when(taskRun.getTaskId()).thenReturn("task-1");
+        when(taskRun.getIdempotencyKey()).thenReturn("workflow-run-1:task-1");
         when(taskRun.getVersion()).thenReturn(1L);
         when(taskRun.getResolvedInput()).thenReturn(null);
+        when(taskRun.getFailedExecutionCount()).thenReturn(failedExecutionCount);
 
         when(taskAttempt.getAttemptId()).thenReturn("attempt-1");
         when(taskAttempt.getWorkerId()).thenReturn("worker-1");
@@ -551,7 +556,9 @@ class TaskWorkerTest {
 
         when(taskRun.getWorkflowRunId()).thenReturn("workflow-run-1");
         when(taskRun.getTaskId()).thenReturn("task-1");
+        when(taskRun.getIdempotencyKey()).thenReturn("workflow-run-1:task-1");
         when(taskRun.getVersion()).thenReturn(2L);
+        when(taskRun.getFailedExecutionCount()).thenReturn(1);
 
         when(taskAttempt.getAttemptId()).thenReturn("attempt-1");
         when(taskAttempt.getAttemptNumber()).thenReturn(2);

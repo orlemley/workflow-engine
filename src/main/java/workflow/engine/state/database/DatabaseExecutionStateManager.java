@@ -4087,7 +4087,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 SELECT lease_expiration_time AS wake_up_time
                 FROM task_attempts
                 WHERE workflow_run_id = ?
-                    AND task_attempt_status == 'RUNNING'
+                    AND task_attempt_status = 'RUNNING'
                 
                 UNION
                 

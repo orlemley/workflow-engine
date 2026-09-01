@@ -51,6 +51,8 @@ public abstract class ExecutionStateManagerTest {
         assertEquals("task-1", taskRun.getTaskId());
         assertEquals(TaskRunStatus.PENDING, taskRun.getTaskRunStatus());
         assertEquals(0, taskRun.getAttemptCount());
+        assertEquals(0, taskRun.getFailedExecutionCount());
+        assertEquals(0, taskRun.getLeaseRecoveryCount());
         assertEquals("368a79fc-23bf-4819-96af-f74590ebee7e:task-1", taskRun.getIdempotencyKey());
     }
 
@@ -300,6 +302,8 @@ public abstract class ExecutionStateManagerTest {
 
         assertEquals(TaskRunStatus.SUCCEEDED, succeededTaskRun.getTaskRunStatus());
         assertEquals(output, succeededTaskAttempt.getOutput());
+        assertEquals(0, succeededTaskRun.getFailedExecutionCount());
+        assertEquals(0, succeededTaskRun.getLeaseRecoveryCount());
 
         assertEquals(TaskAttemptStatus.SUCCEEDED, succeededTaskAttempt.getTaskAttemptStatus());
         assertEquals(output, succeededTaskAttempt.getOutput());
@@ -375,6 +379,9 @@ public abstract class ExecutionStateManagerTest {
 
         Instant nextAttemptTime = retryTaskRun.getNextAttemptTime();
 
+        assertEquals(1, retryTaskRun.getFailedExecutionCount());
+        assertEquals(0, retryTaskRun.getLeaseRecoveryCount());
+
         mutableClock.setInstant(nextAttemptTime.minusMillis(1));
 
         Optional<TaskRunSnapshot> optionalRetryPromotionTaskRun = stateManager.tryPromoteNextEligibleRetry("368a79fc-23bf-4819-96af-f74590ebee7e", mutableClock.instant());
@@ -423,6 +430,8 @@ public abstract class ExecutionStateManagerTest {
 
         assertEquals(TaskRunStatus.RUNNING, taskRun.getTaskRunStatus());
         assertEquals(2, taskRun.getAttemptCount());
+        assertEquals(1, taskRun.getFailedExecutionCount());
+        assertEquals(0, taskRun.getLeaseRecoveryCount());
 
         assertEquals(2, taskAttempt.getAttemptNumber());
         assertEquals("worker-2", taskAttempt.getWorkerId());
@@ -570,6 +579,8 @@ public abstract class ExecutionStateManagerTest {
 
         assertEquals(TaskRunStatus.RETRY_WAIT, recoveredTaskRun.getTaskRunStatus());
         assertEquals(nextAttemptTime, recoveredTaskRun.getNextAttemptTime());
+        assertEquals(0, recoveredTaskRun.getFailedExecutionCount());
+        assertEquals(1, recoveredTaskRun.getLeaseRecoveryCount());
 
         assertEquals(TaskAttemptStatus.ABANDONED, recoveredTaskAttempt.getTaskAttemptStatus());
         assertEquals(completionTime, recoveredTaskAttempt.getCompletionTime());
@@ -599,6 +610,8 @@ public abstract class ExecutionStateManagerTest {
         TaskAttemptSnapshotResult secondClaim = stateManager.tryClaimTask(new TaskClaimRequest("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1", mutableClock.instant(), "worker-2", mutableClock.instant().plusSeconds(30), readyTaskRun.getVersion())).orElseThrow();
 
         assertEquals(2, secondClaim.getTaskRunSnapshot().getAttemptCount());
+        assertEquals(0, secondClaim.getTaskRunSnapshot().getFailedExecutionCount());
+        assertEquals(1, secondClaim.getTaskRunSnapshot().getLeaseRecoveryCount());
         assertEquals(2, secondClaim.getTaskAttemptSnapshot().getAttemptNumber());
 
         List<TaskAttemptSnapshot> taskAttempts = stateManager.getTaskAttempts("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1");
@@ -626,7 +639,11 @@ public abstract class ExecutionStateManagerTest {
 
         TaskAttemptSnapshotResult attemptFailureRecoveryResult = optionalAttemptFailureRecoveryResult.get();
 
-        assertEquals(TaskRunStatus.FAILED, attemptFailureRecoveryResult.getTaskRunSnapshot().getTaskRunStatus());
+        TaskRunSnapshot recoveredTaskRun = attemptFailureRecoveryResult.getTaskRunSnapshot();
+
+        assertEquals(TaskRunStatus.FAILED, recoveredTaskRun.getTaskRunStatus());
+        assertEquals(0, recoveredTaskRun.getFailedExecutionCount());
+        assertEquals(1, recoveredTaskRun.getLeaseRecoveryCount());
         assertEquals(TaskAttemptStatus.ABANDONED, attemptFailureRecoveryResult.getTaskAttemptSnapshot().getTaskAttemptStatus());
 
         assertEquals(mutableClock.instant(), attemptFailureRecoveryResult.getTaskAttemptSnapshot().getCompletionTime());
@@ -654,6 +671,8 @@ public abstract class ExecutionStateManagerTest {
         TaskAttemptSnapshot unchangedTaskAttempt = stateManager.getAttempt(taskAttempt.getAttemptId());
 
         assertEquals(TaskRunStatus.RUNNING, unchangedTaskRun.getTaskRunStatus());
+        assertEquals(0, unchangedTaskRun.getFailedExecutionCount());
+        assertEquals(0, unchangedTaskRun.getLeaseRecoveryCount());
         assertEquals(TaskAttemptStatus.RUNNING, unchangedTaskAttempt.getTaskAttemptStatus());
     }
 
@@ -778,6 +797,61 @@ public abstract class ExecutionStateManagerTest {
         Optional<TaskRunSnapshot> optionalSuccessorProcessingClaim = stateManager.tryClaimSuccessorProcessing("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1", "scheduler-2", mutableClock.instant(), mutableClock.instant().plusSeconds(30), successorProcessingRecoveryTaskRun.getVersion());
 
         assertTrue(optionalSuccessorProcessingClaim.isPresent());
+    }
+
+    @Test
+    void getsStartedWorkflowRunIds() {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", createSingleTaskWorkflow());
+
+        WorkflowRunSnapshot createdWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
+        WorkflowRunSnapshot workflowRunToStart = stateManager.tryCreateWorkflowRun("468a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
+        stateManager.tryCreateWorkflowRun("568a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
+
+        WorkflowRunSnapshot startedWorkflowRun = stateManager.tryStartWorkflowRun("468a79fc-23bf-4819-96af-f74590ebee7e", currentTime, workflowRunToStart.getVersion()).orElseThrow();
+        stateManager.cancelWorkflow("568a79fc-23bf-4819-96af-f74590ebee7e", "Example cancellation", currentTime);
+
+        List<String> startedWorkflowRunIds = stateManager.getStartedWorkflowRunIds();
+
+        assertEquals(Set.of(createdWorkflowRun.getWorkflowRunId(), startedWorkflowRun.getWorkflowRunId()), Set.copyOf(startedWorkflowRunIds));
+    }
+
+    @Test
+    void getsRetryWaitWakeUpTime() {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        TaskRunSnapshot retryWaitTaskRun = putTaskInRetryWait(stateManager);
+
+        List<Instant> workflowWakeUpTimes = stateManager.getWorkflowWakeUpTimes("368a79fc-23bf-4819-96af-f74590ebee7e");
+
+        assertEquals(List.of(retryWaitTaskRun.getNextAttemptTime()), workflowWakeUpTimes);
+    }
+
+    @Test
+    void getsAttemptLeaseWakeUpTime() {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        TaskAttemptSnapshotResult claimResult = claimTask(stateManager);
+
+        List<Instant> workflowWakeUpTimes = stateManager.getWorkflowWakeUpTimes("368a79fc-23bf-4819-96af-f74590ebee7e");
+
+        assertEquals(List.of(claimResult.getTaskAttemptSnapshot().getLeaseExpirationTime()), workflowWakeUpTimes);
+    }
+
+    @Test
+    void getsSuccessorProcessingLeaseWakeUpTime() {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        TaskRunSnapshot succeededTaskRun = succeedTask(stateManager);
+
+        Instant leaseExpirationTime = currentTime.plusSeconds(30);
+
+        stateManager.tryClaimSuccessorProcessing("368a79fc-23bf-4819-96af-f74590ebee7e", "task-1", "scheduler-1", currentTime, leaseExpirationTime, succeededTaskRun.getVersion()).orElseThrow();
+
+        List<Instant> workflowWakeUpTimes = stateManager.getWorkflowWakeUpTimes("368a79fc-23bf-4819-96af-f74590ebee7e");
+
+        assertEquals(List.of(leaseExpirationTime), workflowWakeUpTimes);
     }
 
     protected abstract ExecutionStateManager createStateManager(Clock clock);

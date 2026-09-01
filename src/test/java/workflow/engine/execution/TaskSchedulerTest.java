@@ -4,7 +4,6 @@ import workflow.engine.compilation.CompiledTask;
 import workflow.engine.compilation.CompiledTaskCondition;
 import workflow.engine.compilation.CompiledWorkflow;
 import workflow.engine.compilation.value.CompiledValue;
-import workflow.engine.policy.RetryDelayCalculator;
 import workflow.engine.policy.RetryPolicy;
 import workflow.engine.policy.TaskLeasePolicy;
 import workflow.engine.resolution.TaskInputResolver;
@@ -14,7 +13,6 @@ import workflow.engine.task.ConditionOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
@@ -31,7 +29,6 @@ class TaskSchedulerTest {
     private final MutableClock clock = new MutableClock(currentTime, ZoneOffset.UTC);
     private TaskLeasePolicy attemptLeasePolicy;
     private TaskLeasePolicy successorProcessingLeasePolicy;
-    private RetryDelayCalculator retryDelayCalculator;
     private ConditionEvaluator conditionEvaluator;
     private TaskInputResolver taskInputResolver;
     private ExecutionStateManager stateManager;
@@ -42,7 +39,6 @@ class TaskSchedulerTest {
     void setUp() {
         attemptLeasePolicy = mock(TaskLeasePolicy.class);
         successorProcessingLeasePolicy = mock(TaskLeasePolicy.class);
-        retryDelayCalculator = mock(RetryDelayCalculator.class);
         conditionEvaluator = mock(ConditionEvaluator.class);
         taskInputResolver = mock(TaskInputResolver.class);
         stateManager = mock(ExecutionStateManager.class);
@@ -273,12 +269,14 @@ class TaskSchedulerTest {
         when(expiredAttemptResult.getTaskAttemptSnapshot()).thenReturn(expiredTaskAttempt);
         when(expiredAttemptResult.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
         when(expiredTaskRun.getVersion()).thenReturn(4L);
+        when(expiredTaskRun.getLeaseRecoveryCount()).thenReturn(0);
         when(expiredTaskAttempt.getTaskId()).thenReturn("task-1");
         when(expiredTaskAttempt.getAttemptId()).thenReturn("attempt-1");
         when(expiredTaskAttempt.getAttemptNumber()).thenReturn(1);
         when(expiredTaskAttempt.getVersion()).thenReturn(5L);
         when(compiledTask.getRetryPolicy()).thenReturn(retryPolicy);
         when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-1", compiledTask));
+        when(attemptLeasePolicy.getMaxLeaseRecoveries()).thenReturn(1);
 
         prepareWorkflow(workflowRun, compiledWorkflow);
 
@@ -287,7 +285,6 @@ class TaskSchedulerTest {
                 Optional.empty()
         );
 
-        when(retryDelayCalculator.calculate(retryPolicy, 1)).thenReturn(Duration.ofSeconds(10));
         when(stateManager.tryRecoverExpiredAttemptForRetry(anyString(), any(), any(), any(), anyLong(), anyLong())).thenReturn(Optional.of(mock(TaskAttemptSnapshotResult.class)));
 
         when(stateManager.tryPromoteNextEligibleRetry("workflow-run-1", currentTime)).thenReturn(Optional.empty());
@@ -298,7 +295,7 @@ class TaskSchedulerTest {
 
         scheduler.advanceWorkflow("workflow-run-1");
 
-        verify(stateManager).tryRecoverExpiredAttemptForRetry(eq("attempt-1"), argThat(taskFailure -> taskFailure.getType() == TaskFailureType.ENGINE && taskFailure.getPhase() == TaskFailurePhase.LEASE_RECOVERY && taskFailure.getRetryability() == Retryability.RETRYABLE), eq(currentTime), eq(currentTime.plusSeconds(10)), eq(4L), eq(5L));
+        verify(stateManager).tryRecoverExpiredAttemptForRetry(eq("attempt-1"), argThat(taskFailure -> taskFailure.getType() == TaskFailureType.ENGINE && taskFailure.getPhase() == TaskFailurePhase.LEASE_RECOVERY && taskFailure.getRetryability() == Retryability.RETRYABLE), eq(currentTime), eq(currentTime), eq(4L), eq(5L));
     }
 
     @Test
@@ -323,10 +320,13 @@ class TaskSchedulerTest {
         when(expiredTaskRun.getVersion()).thenReturn(4L);
         when(expiredTaskAttempt.getTaskId()).thenReturn("task-1");
         when(expiredTaskAttempt.getAttemptId()).thenReturn("attempt-1");
-        when(expiredTaskAttempt.getAttemptNumber()).thenReturn(3);
+        when(expiredTaskAttempt.getAttemptNumber()).thenReturn(2);
+        when(expiredTaskRun.getFailedExecutionCount()).thenReturn(1);
+        when(expiredTaskRun.getLeaseRecoveryCount()).thenReturn(3);
         when(expiredTaskAttempt.getVersion()).thenReturn(5L);
         when(compiledTask.getRetryPolicy()).thenReturn(retryPolicy);
         when(compiledWorkflow.getCompiledTasks()).thenReturn(Map.of("task-1", compiledTask));
+        when(attemptLeasePolicy.getMaxLeaseRecoveries()).thenReturn(3);
 
         prepareWorkflow(workflowRun, compiledWorkflow);
 
@@ -1248,7 +1248,7 @@ class TaskSchedulerTest {
     }
 
     private TaskScheduler createScheduler() {
-        return new TaskScheduler(clock, "scheduler-1", attemptLeasePolicy, successorProcessingLeasePolicy, retryDelayCalculator, conditionEvaluator, taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
+        return new TaskScheduler(clock, "scheduler-1", attemptLeasePolicy, successorProcessingLeasePolicy, conditionEvaluator, taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
     }
 
     private void prepareWorkflow(WorkflowRunSnapshot workflowRun, CompiledWorkflow compiledWorkflow) {

@@ -357,12 +357,9 @@ class WorkflowEngineIntegrationTest {
 
         TaskRunSnapshot recoveredTaskRun = context.stateManager.getTaskRun(workflowRunId, taskDefinition.getId());
 
-        assertEquals(TaskRunStatus.RETRY_WAIT, recoveredTaskRun.getTaskRunStatus());
+        assertEquals(TaskRunStatus.RUNNING, recoveredTaskRun.getTaskRunStatus());
         assertEquals(TaskAttemptStatus.ABANDONED, context.stateManager.getTaskAttempts(workflowRunId, "task-1").get(0).getTaskAttemptStatus());
 
-        context.clock.setInstant(recoveredTaskRun.getNextAttemptTime());
-
-        context.scheduledExecutor.runReadyTasks();
         context.advanceExecutor.runUntilIdle();
 
         List<TaskAttemptSnapshot> secondTaskAttempts = context.stateManager.getTaskAttempts(workflowRunId, "task-1");
@@ -408,12 +405,9 @@ class WorkflowEngineIntegrationTest {
 
         TaskRunSnapshot recoveredTaskRun = context.stateManager.getTaskRun(workflowRunId, taskDefinition.getId());
 
-        assertEquals(TaskRunStatus.RETRY_WAIT, recoveredTaskRun.getTaskRunStatus());
+        assertEquals(TaskRunStatus.RUNNING, recoveredTaskRun.getTaskRunStatus());
         assertEquals(TaskAttemptStatus.ABANDONED, context.stateManager.getTaskAttempts(workflowRunId, "task-1").get(0).getTaskAttemptStatus());
 
-        context.clock.setInstant(recoveredTaskRun.getNextAttemptTime());
-
-        context.scheduledExecutor.runReadyTasks();
         context.advanceExecutor.runUntilIdle();
 
         assertEquals(2, context.taskExecutor.getQueuedTaskCount());
@@ -549,7 +543,7 @@ class WorkflowEngineIntegrationTest {
         ControllableExecutor taskDispatcherExecutor = new ControllableExecutor();
 
         TaskDispatcher taskDispatcher = new TaskDispatcher(taskDispatcherExecutor, taskWorker, 4);
-        TaskScheduler taskScheduler = new TaskScheduler(clock, "scheduler-1", new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new RetryDelayCalculator(), new ConditionEvaluator(), new TaskInputResolver(new TaskOutputProvider(stateManager)), stateManager, workflowWakeUpService, taskDispatcher);
+        TaskScheduler taskScheduler = new TaskScheduler(clock, "scheduler-1", new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20), 3), new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new ConditionEvaluator(), new TaskInputResolver(new TaskOutputProvider(stateManager)), stateManager, workflowWakeUpService, taskDispatcher);
 
         ControllableExecutor advanceExecutor = new ControllableExecutor();
 
@@ -560,7 +554,7 @@ class WorkflowEngineIntegrationTest {
 
         WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(advanceDispatcher, taskDispatcher, scheduledExecutor);
 
-        WorkflowEngine workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, advanceDispatcher, closeables);
+        WorkflowEngine workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, advanceDispatcher, workflowWakeUpService, closeables, clock);
 
         return new WorkflowEngineTestContext(clock, stateManager, workflowEngine, taskDispatcherExecutor, advanceExecutor, scheduledExecutor);
     }
