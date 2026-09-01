@@ -192,7 +192,7 @@ public class TaskWorker {
         TaskAttemptExecutionResult taskAttemptExecutionResult;
 
         try {
-            taskAttemptExecutionResult = taskExecutor.execute(new TaskExecutionContext(workflowRunId, taskId, attemptId, attemptNumber, workflowRunId + ":" + taskId), mappedInput, registration);
+            taskAttemptExecutionResult = taskExecutor.execute(new TaskExecutionContext(workflowRunId, taskId, attemptId, attemptNumber, resolvedInputTaskRunSnapshot.getIdempotencyKey()), mappedInput, registration);
         } catch (Exception exception) {
             TaskFailure unclassifiedTaskExecutorFailure = new TaskFailure(TaskFailureType.TASK, TaskFailurePhase.TASK_EXECUTION, Retryability.RETRYABLE, "UNCLASSIFIED_TASK_EXECUTOR_FAILURE", "Task executor unexpectedly threw an error", exception.getClass().getName(), null);
 

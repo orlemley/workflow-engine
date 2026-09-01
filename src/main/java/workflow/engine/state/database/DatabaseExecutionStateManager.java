@@ -458,6 +458,34 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
+    public List<String> getStartedWorkflowRunIds() {
+        String sql = """
+                SELECT workflow_run_id
+                FROM workflow_runs
+                WHERE workflow_run_status IN ('CREATED', 'RUNNING')
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()
+        ) {
+            try (ResultSet resultSet = statement.executeQuery(sql)) {
+                List<String> startedWorkflowRunIds = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    String workflowRunId = resultSet.getObject("workflow_run_id", UUID.class).toString();
+
+                    startedWorkflowRunIds.add(workflowRunId);
+                }
+
+                return startedWorkflowRunIds;
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
     public Optional<WorkflowRunSnapshot> tryStartWorkflowRun(String workflowRunId, Instant startTime, long expectedVersion) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
@@ -4036,6 +4064,57 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 }
 
                 throw exception;
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
+    public List<Instant> getWorkflowWakeUpTimes(String workflowRunId) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        String sql = """
+                SELECT next_attempt_time AS wake_up_time
+                FROM task_runs
+                WHERE workflow_run_id = ?
+                    AND task_run_status = 'RETRY_WAIT'
+                
+                UNION
+                
+                SELECT lease_expiration_time AS wake_up_time
+                FROM task_attempts
+                WHERE workflow_run_id = ?
+                    AND task_attempt_status == 'RUNNING'
+                
+                UNION
+                
+                SELECT successor_processing_lease_expiration_time AS wake_up_time
+                FROM task_runs
+                WHERE workflow_run_id = ?
+                    AND successor_processing_status = 'PROCESSING'
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, UUID.fromString(workflowRunId));
+            statement.setObject(2, UUID.fromString(workflowRunId));
+            statement.setObject(3, UUID.fromString(workflowRunId));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<Instant> workflowWakeUpTimes = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    Instant wakeUpTime = resultSet.getObject("wake_up_time", OffsetDateTime.class).toInstant();
+
+                    workflowWakeUpTimes.add(wakeUpTime);
+                }
+
+                return workflowWakeUpTimes;
             }
         } catch (SQLException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);

@@ -168,7 +168,6 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     update_time = ?,
                     workflow_definition = ?,
                     workflow_layout = ?
-                )
                 WHERE workflow_id = ?
                     AND version = ?
                 RETURNING
@@ -251,9 +250,9 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
         ) {
             statement.setString(1, workflowId);
 
-            try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next();
-            }
+            int updated = statement.executeUpdate();
+
+            return updated > 0;
         } catch (SQLException sqlException) {
             throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
         }

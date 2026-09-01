@@ -25,17 +25,16 @@ import java.util.concurrent.ScheduledExecutorService;
 
 public class WorkflowEngineBuilder {
     private ExecutionStateManager stateManager;
+    private TaskRegistry taskRegistry;
 
     public WorkflowEngine buildWorkflowEngine() {
         if (stateManager == null) {
             throw new IllegalStateException("Workflow engine builder cannot build a workflow engine without an execution state manager. Use .with(stateManager) to add one");
         }
 
-        TaskRegistryBuilder taskRegistryBuilder = new TaskRegistryBuilder();
-        new DefaultTaskRegistryCreator().registerInto(taskRegistryBuilder);
-        TaskRegistry taskRegistry = taskRegistryBuilder.buildTaskRegistry();
+        TaskRegistry resolvedTaskRegistry = taskRegistry != null ? taskRegistry : new DefaultTaskRegistryCreator().createRegistry();
 
-        WorkflowCompiler workflowCompiler = new WorkflowCompiler(taskRegistry, new TopologicalSorter(), new ReferenceCollector(), new TaskConditionCompiler(new ValueCompiler()));
+        WorkflowCompiler workflowCompiler = new WorkflowCompiler(resolvedTaskRegistry, new TopologicalSorter(), new ReferenceCollector(), new TaskConditionCompiler(new ValueCompiler()));
 
         Clock clock = Clock.systemUTC();
 
@@ -55,14 +54,14 @@ public class WorkflowEngineBuilder {
 
         TaskExecutor taskExecutor = new TaskExecutor(valueValidator);
 
-        TaskWorker taskWorker = new TaskWorker(stateManager, workflowWakeUpService, attemptHeartbeatService, taskInputResolver, valueValidator, taskExecutor, taskRegistry, new RetryDelayCalculator(), clock);
+        TaskWorker taskWorker = new TaskWorker(stateManager, workflowWakeUpService, attemptHeartbeatService, taskInputResolver, valueValidator, taskExecutor, resolvedTaskRegistry, new RetryDelayCalculator(), clock);
 
         int maxWorkers = 4;
 
         ExecutorService taskDispatcherExecutor = Executors.newFixedThreadPool(maxWorkers);
         TaskDispatcher taskDispatcher = new TaskDispatcher(taskDispatcherExecutor, taskWorker, maxWorkers);
 
-        TaskScheduler taskScheduler = new TaskScheduler(clock, schedulerId, attemptLeasePolicy, successorProcessingLeasePolicy, new RetryDelayCalculator(), new ConditionEvaluator(), taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
+        TaskScheduler taskScheduler = new TaskScheduler(clock, schedulerId, attemptLeasePolicy, successorProcessingLeasePolicy, new ConditionEvaluator(), taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
 
         ExecutorService advanceDispatcherExecutor = Executors.newFixedThreadPool(4);
         WorkflowAdvanceDispatcher workflowAdvanceDispatcher = new WorkflowAdvanceDispatcher(advanceDispatcherExecutor, taskScheduler);
@@ -72,7 +71,7 @@ public class WorkflowEngineBuilder {
 
         WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutor);
 
-        return new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, closeables, clock);
+        return new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, workflowWakeUpService, closeables, clock);
     }
 
     public WorkflowEngineBuilder withExecutionStateManager(ExecutionStateManager stateManager) {
@@ -81,6 +80,16 @@ public class WorkflowEngineBuilder {
         }
 
         this.stateManager = stateManager;
+
+        return this;
+    }
+
+    public WorkflowEngineBuilder withTaskRegistry(TaskRegistry taskRegistry) {
+        if (this.taskRegistry != null) {
+            throw new IllegalStateException("Cannot make workflow engine builder with task registry because it already has a task registryr");
+        }
+
+        this.taskRegistry = taskRegistry;
 
         return this;
     }

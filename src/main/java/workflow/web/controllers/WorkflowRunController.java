@@ -1,6 +1,8 @@
 package workflow.web.controllers;
 
 import org.springframework.web.bind.annotation.*;
+import workflow.web.dto.workflowrun.CancelWorkflowRunRequest;
+import workflow.web.dto.workflowrun.StartWorkflowRunRequest;
 import workflow.web.dto.workflowrun.WorkflowRunResponse;
 import workflow.web.dto.workflowrun.WorkflowRunSummaryResponse;
 import workflow.web.services.WorkflowRunService;
@@ -17,8 +19,8 @@ public class WorkflowRunController {
     }
 
     @PostMapping
-    public WorkflowRunResponse startWorkflowRun(@RequestBody String compiledWorkflowId) {
-        WorkflowRunResponse workflowRunResponse = workflowRunService.startWorkflowRun(compiledWorkflowId);
+    public WorkflowRunResponse startWorkflowRun(@RequestBody StartWorkflowRunRequest startWorkflowRunRequest) {
+        WorkflowRunResponse workflowRunResponse = workflowRunService.startWorkflowRun(startWorkflowRunRequest.compiledWorkflowId);
 
         return workflowRunResponse;
     }
@@ -39,8 +41,8 @@ public class WorkflowRunController {
 
     // Could be a PUT, but it is meant specifically for one action, and I dont want someone to be able to arbitrarily modify workflow runs
     @PostMapping("/{workflowRunId}/cancel")
-    public WorkflowRunResponse cancelWorkflowRun(@PathVariable String workflowRunId, @RequestBody String cancellationReason) {
-        WorkflowRunResponse workflowRunResponse = workflowRunService.cancelWorkflowRun(workflowRunId, cancellationReason);
+    public WorkflowRunResponse cancelWorkflowRun(@PathVariable String workflowRunId, @RequestBody CancelWorkflowRunRequest cancelWorkflowRunRequest) {
+        WorkflowRunResponse workflowRunResponse = workflowRunService.cancelWorkflowRun(workflowRunId, cancelWorkflowRunRequest.reason);
 
         return workflowRunResponse;
     }

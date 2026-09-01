@@ -1,6 +1,8 @@
 package workflow.engine;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,6 +10,7 @@ import java.util.UUID;
 import workflow.engine.compilation.CompiledWorkflow;
 import workflow.engine.compilation.WorkflowCompiler;
 import workflow.engine.execution.WorkflowAdvanceDispatcher;
+import workflow.engine.execution.WorkflowWakeUpService;
 import workflow.engine.state.CompiledWorkflowSnapshot;
 import workflow.engine.state.TaskRunSnapshot;
 import workflow.engine.workflow.WorkflowDefinition;
@@ -18,10 +21,11 @@ public class WorkflowEngine implements AutoCloseable {
     private final WorkflowCompiler workflowCompiler;
     private final ExecutionStateManager stateManager;
     private final WorkflowAdvanceDispatcher workflowAdvanceDispatcher;
+    private final WorkflowWakeUpService workflowWakeUpService;
     private final WorkflowEngineCloseables closeables;
     private final Clock clock;
 
-    public WorkflowEngine(WorkflowCompiler workflowCompiler, ExecutionStateManager stateManager, WorkflowAdvanceDispatcher workflowAdvanceDispatcher, WorkflowEngineCloseables closeables, Clock clock) {
+    public WorkflowEngine(WorkflowCompiler workflowCompiler, ExecutionStateManager stateManager, WorkflowAdvanceDispatcher workflowAdvanceDispatcher, WorkflowWakeUpService workflowWakeUpService, WorkflowEngineCloseables closeables, Clock clock) {
         if (workflowCompiler == null) {
             throw new IllegalArgumentException("Workflow compiler cannot be null");
         }
@@ -32,6 +36,10 @@ public class WorkflowEngine implements AutoCloseable {
 
         if (workflowAdvanceDispatcher == null) {
             throw new IllegalArgumentException("Workflow advance dispatcher cannot be null");
+        }
+
+        if (workflowWakeUpService == null) {
+            throw new IllegalArgumentException("Workflow wake up service cannot be null");
         }
 
         if (closeables == null) {
@@ -45,6 +53,7 @@ public class WorkflowEngine implements AutoCloseable {
         this.workflowCompiler = workflowCompiler;
         this.stateManager = stateManager;
         this.workflowAdvanceDispatcher = workflowAdvanceDispatcher;
+        this.workflowWakeUpService = workflowWakeUpService;
         this.closeables = closeables;
         this.clock = clock;
     }
@@ -136,6 +145,26 @@ public class WorkflowEngine implements AutoCloseable {
             }
 
             Thread.sleep(500);
+        }
+    }
+
+    public void scheduleStartupWakeUps() {
+        List<String> startedWorkflowRunIds = stateManager.getStartedWorkflowRunIds();
+
+        for (String workflowRunId : startedWorkflowRunIds) {
+            List<Instant> workflowWakeUpTimes = stateManager.getWorkflowWakeUpTimes(workflowRunId);
+
+            for (Instant workflowWakeUpTime : workflowWakeUpTimes) {
+                workflowWakeUpService.requestScheduledAdvance(workflowRunId, workflowWakeUpTime);
+            }
+        }
+    }
+
+    public void advanceStartedWorkflowRuns() {
+        List<String> startedWorkflowRunIds = stateManager.getStartedWorkflowRunIds();
+
+        for (String workflowRunId : startedWorkflowRunIds) {
+            workflowAdvanceDispatcher.requestAdvance(workflowRunId);
         }
     }
 

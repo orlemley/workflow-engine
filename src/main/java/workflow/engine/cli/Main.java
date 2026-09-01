@@ -53,30 +53,28 @@ public class Main {
                 )
         );
 
-        WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine();
+        try (WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine()) {
+            String workflowRunId = workflowEngine.submitWorkflow(workflowDefinition);
 
-        String workflowRunId = workflowEngine.submitWorkflow(workflowDefinition);
+            WorkflowRunSnapshot completedWorkflowRun = workflowEngine.awaitWorkflowCompletion(workflowRunId);
 
-        WorkflowRunSnapshot completedWorkflowRun = workflowEngine.awaitWorkflowCompletion(workflowRunId);
+            Map<String, TaskRunSnapshot> taskRuns = workflowEngine.getTaskRuns(workflowRunId);
 
-        Map<String, TaskRunSnapshot> taskRuns = workflowEngine.getTaskRuns(workflowRunId);
+            String workflowId = workflowDefinition.getId();
 
-        String workflowId = workflowDefinition.getId();
+            System.out.println("Workflow: " + workflowId);
+            System.out.println("Workflow run: " + workflowRunId);
 
-        System.out.println("Workflow: " + workflowId);
-        System.out.println("Workflow run: " + workflowRunId);
+            for (Map.Entry<String, TaskRunSnapshot> entry : taskRuns.entrySet()) {
+                String taskId = entry.getKey();
+                TaskRunSnapshot taskRun = entry.getValue();
 
-        for (Map.Entry<String, TaskRunSnapshot> entry : taskRuns.entrySet()) {
-            String taskId = entry.getKey();
-            TaskRunSnapshot taskRun = entry.getValue();
+                System.out.println(taskId + " -> " + taskRun.getTaskRunStatus());
+                System.out.println(taskRun.getOutput());
+            }
 
-            System.out.println(taskId + " -> " + taskRun.getTaskRunStatus());
-            System.out.println(taskRun.getOutput());
+            System.out.println("Workflow - " + workflowId + " -> " + completedWorkflowRun.getWorkflowRunStatus());
         }
-
-        System.out.println("Workflow - " + workflowId + " -> " + completedWorkflowRun.getWorkflowRunStatus());
-
-        workflowEngine.close();
     }
 
     private static void validateWorkflow(Path workflowPath) throws Exception {
@@ -91,12 +89,10 @@ public class Main {
                 )
         );
 
-        WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine();
+        try (WorkflowEngine workflowEngine = workflowEngineBuilder.buildWorkflowEngine()) {
+            workflowEngine.compile(workflowDefinition);
 
-        workflowEngine.compile(workflowDefinition);
-
-        System.out.println("Workflow '" + workflowDefinition.getId() + "' was able to be successfully compiled");
-
-        workflowEngine.close();
+            System.out.println("Workflow '" + workflowDefinition.getId() + "' was able to be successfully compiled");
+        }
     }
 }

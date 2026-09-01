@@ -242,4 +242,8 @@ public interface ExecutionStateManager {
             String reason,
             Instant completionTime
     );
+
+    List<Instant> getWorkflowWakeUpTimes(
+            String workflowRunId
+    );
 }
