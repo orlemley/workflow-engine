@@ -240,7 +240,7 @@ public class TaskWorker {
 
             Retryability retryability = taskExecutionFailure.getRetryability();
 
-            Duration retryDelay = retryDelayCalculator.calculate(retryPolicy, failedExecutionCount);
+            Duration retryDelay = retryDelayCalculator.calculate(retryPolicy, failedExecutionCount + 1);
 
             switch (retryability) {
                 case RETRYABLE, UNKNOWN:

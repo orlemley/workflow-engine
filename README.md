@@ -18,6 +18,7 @@ The project demonstrates:
 - Attempt leases and recovery of expired attempts
 - Heartbeat service that renews attempt leases
 - Workflow and task execution state
+- Spring boot REST API
 - A simple command line interface
 
 ---

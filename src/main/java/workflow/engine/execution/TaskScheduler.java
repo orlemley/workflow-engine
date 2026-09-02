@@ -178,7 +178,7 @@ public class TaskScheduler {
                 Optional<TaskRunSnapshot> optionalReadyTask = stateManager.findNextReadyTask(workflowRunId);
 
                 if (optionalReadyTask.isPresent()) {
-                    Optional<TaskDispatcher.DispatchReservation> optionalDispatchReservation = taskDispatcher.tryReserve();
+                    Optional<TaskDispatcher.DispatchReservation> optionalDispatchReservation = taskDispatcher.tryReserve(workflowRunId);
 
                     if (optionalDispatchReservation.isPresent()) {
                         TaskDispatcher.DispatchReservation reservation = optionalDispatchReservation.get();
@@ -203,7 +203,7 @@ public class TaskScheduler {
                                 try {
                                     reservation.dispatch(compiledTask, claimTaskResult);
                                 } catch (RejectedExecutionException exception) {
-                                    stateManager.tryReleaseUndispatchedAttempt(claimedTaskAttempt.getAttemptId(), claimedTaskAttempt.getWorkerId(), currentTime, claimedTaskAttempt.getVersion(), claimedTaskRun.getVersion());
+                                    stateManager.tryReleaseUndispatchedAttempt(claimedTaskAttempt.getAttemptId(), claimedTaskAttempt.getWorkerId(), currentTime, claimedTaskRun.getVersion(), claimedTaskAttempt.getVersion());
 
                                     continue;
                                 }

@@ -155,7 +155,7 @@ class TaskSchedulerTest {
         when(stateManager.tryPromoteNextEligibleRetry("workflow-run-1", currentTime)).thenReturn(Optional.empty());
 
         when(stateManager.findNextReadyTask("workflow-run-1")).thenReturn(Optional.of(readyTaskRun), Optional.empty());
-        when(taskDispatcher.tryReserve()).thenReturn(Optional.of(reservation));
+        when(taskDispatcher.tryReserve("workflow-run-1")).thenReturn(Optional.of(reservation));
         when(stateManager.tryClaimTask(any())).thenReturn(Optional.of(claimResult));
 
         when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
@@ -185,7 +185,7 @@ class TaskSchedulerTest {
         when(stateManager.tryPromoteNextEligibleRetry("workflow-run-1", currentTime)).thenReturn(Optional.empty());
 
         when(stateManager.findNextReadyTask("workflow-run-1")).thenReturn(Optional.of(readyTaskRun));
-        when(taskDispatcher.tryReserve()).thenReturn(Optional.empty());
+        when(taskDispatcher.tryReserve("workflow-run-1")).thenReturn(Optional.empty());
 
         when(stateManager.findNextPendingSuccessorProcessing("workflow-run-1")).thenReturn(Optional.empty());
 
@@ -235,7 +235,7 @@ class TaskSchedulerTest {
                 Optional.empty()
         );
 
-        when(taskDispatcher.tryReserve()).thenReturn(Optional.of(reservation));
+        when(taskDispatcher.tryReserve("workflow-run-1")).thenReturn(Optional.of(reservation));
         when(stateManager.tryClaimTask(any())).thenReturn(Optional.of(claimResult));
 
         doThrow(new RejectedExecutionException()).when(reservation).dispatch(compiledTask, claimResult);

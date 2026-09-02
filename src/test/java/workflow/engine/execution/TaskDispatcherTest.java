@@ -35,7 +35,7 @@ class TaskDispatcherTest {
     void reservesWhenCapacityIsAvailable() {
         TaskDispatcher taskDispatcher = createDispatcher(1);
 
-        Optional<TaskDispatcher.DispatchReservation> reservation = taskDispatcher.tryReserve();
+        Optional<TaskDispatcher.DispatchReservation> reservation = taskDispatcher.tryReserve("workflow-run-1");
 
         assertTrue(reservation.isPresent());
     }
@@ -44,8 +44,8 @@ class TaskDispatcherTest {
     void doesNotReserveWhenCapacityIsFull() {
         TaskDispatcher taskDispatcher = createDispatcher(1);
 
-        Optional<TaskDispatcher.DispatchReservation> optionalFirstReservation = taskDispatcher.tryReserve();
-        Optional<TaskDispatcher.DispatchReservation> optionalSecondReservation = taskDispatcher.tryReserve();
+        Optional<TaskDispatcher.DispatchReservation> optionalFirstReservation = taskDispatcher.tryReserve("workflow-run-1");
+        Optional<TaskDispatcher.DispatchReservation> optionalSecondReservation = taskDispatcher.tryReserve("workflow-run-2");
 
         assertTrue(optionalFirstReservation.isPresent());
         assertTrue(optionalSecondReservation.isEmpty());
@@ -64,7 +64,7 @@ class TaskDispatcherTest {
         when(claimedTask.getTaskRunSnapshot()).thenReturn(claimedTaskRun);
         when(claimedTaskRun.getWorkflowRunId()).thenReturn("workflow-run-1");
 
-        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
 
@@ -90,7 +90,7 @@ class TaskDispatcherTest {
         when(claimedTask.getTaskRunSnapshot()).thenReturn(claimedTaskRun);
         when(claimedTaskRun.getWorkflowRunId()).thenReturn("workflow-run-1");
 
-        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
 
@@ -116,7 +116,7 @@ class TaskDispatcherTest {
         when(claimedTask.getTaskRunSnapshot()).thenReturn(claimedTaskRun);
         when(claimedTaskRun.getWorkflowRunId()).thenReturn("workflow-run-1");
 
-        TaskDispatcher.DispatchReservation firstReservation = taskDispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation firstReservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
 
@@ -124,11 +124,11 @@ class TaskDispatcherTest {
 
         verify(executorService).submit(runnableCaptor.capture());
 
-        assertTrue(taskDispatcher.tryReserve().isEmpty());
+        assertTrue(taskDispatcher.tryReserve("workflow-run-1").isEmpty());
 
         runnableCaptor.getValue().run();
 
-        assertTrue(taskDispatcher.tryReserve().isPresent());
+        assertTrue(taskDispatcher.tryReserve("workflow-run-1").isPresent());
     }
 
     @Test
@@ -139,7 +139,7 @@ class TaskDispatcherTest {
 
         TaskAttemptSnapshotResult claimedTask = createClaimedTask();
 
-        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         ArgumentCaptor<Runnable> runnableCaptor = ArgumentCaptor.forClass(Runnable.class);
 
@@ -151,7 +151,7 @@ class TaskDispatcherTest {
 
         assertThrows(RuntimeException.class, () -> runnableCaptor.getValue().run());
 
-        assertTrue(taskDispatcher.tryReserve().isPresent());
+        assertTrue(taskDispatcher.tryReserve("workflow-run-1").isPresent());
     }
 
     @Test
@@ -162,13 +162,13 @@ class TaskDispatcherTest {
 
         TaskAttemptSnapshotResult claimedTask = createClaimedTask();
 
-        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         doThrow(new RejectedExecutionException()).when(executorService).submit(any(Runnable.class));
 
         assertThrows(RejectedExecutionException.class, () -> reservation.dispatch(compiledTask, claimedTask));
 
-        assertTrue(taskDispatcher.tryReserve().isPresent());
+        assertTrue(taskDispatcher.tryReserve("workflow-run-1").isPresent());
     }
 
     @Test
@@ -179,7 +179,7 @@ class TaskDispatcherTest {
 
         TaskAttemptSnapshotResult claimedTask = createClaimedTask();
 
-        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         reservation.dispatch(compiledTask, claimedTask);
 
@@ -192,9 +192,9 @@ class TaskDispatcherTest {
     void reservesUpToConfiguredCapacity() {
         TaskDispatcher dispatcher = createDispatcher(2);
 
-        Optional<TaskDispatcher.DispatchReservation> firstReservation = dispatcher.tryReserve();
-        Optional<TaskDispatcher.DispatchReservation> secondReservation = dispatcher.tryReserve();
-        Optional<TaskDispatcher.DispatchReservation> thirdReservation = dispatcher.tryReserve();
+        Optional<TaskDispatcher.DispatchReservation> firstReservation = dispatcher.tryReserve("workflow-run-1");
+        Optional<TaskDispatcher.DispatchReservation> secondReservation = dispatcher.tryReserve("workflow-run-2");
+        Optional<TaskDispatcher.DispatchReservation> thirdReservation = dispatcher.tryReserve("workflow-run-3");
 
         assertTrue(firstReservation.isPresent());
         assertTrue(secondReservation.isPresent());
@@ -205,44 +205,72 @@ class TaskDispatcherTest {
     void releasesUnusedReservation() {
         TaskDispatcher taskDispatcher = createDispatcher(1);
 
-        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
 
-        assertTrue(taskDispatcher.tryReserve().isEmpty());
+        assertTrue(taskDispatcher.tryReserve("workflow-run-1").isEmpty());
 
         reservation.close();
 
-        assertTrue(taskDispatcher.tryReserve().isPresent());
+        assertTrue(taskDispatcher.tryReserve("workflow-run-1").isPresent());
     }
 
     @Test
     void releasingReservationIsIdempotent() {
         TaskDispatcher dispatcher = createDispatcher(1);
 
-        TaskDispatcher.DispatchReservation reservation = dispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation reservation = dispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         reservation.close();
         reservation.close();
 
-        assertTrue(dispatcher.tryReserve().isPresent());
-        assertTrue(dispatcher.tryReserve().isEmpty());
+        assertTrue(dispatcher.tryReserve("workflow-run-1").isPresent());
+        assertTrue(dispatcher.tryReserve("workflow-run-1").isEmpty());
     }
 
     @Test
     void neverExceedsConfiguredCapacityAfterDifferentReleasePaths() {
         TaskDispatcher dispatcher = createDispatcher(1);
 
-        TaskDispatcher.DispatchReservation firstReservation = dispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation firstReservation = dispatcher.tryReserve("workflow-run-1").orElseThrow();
 
         firstReservation.close();
 
-        TaskDispatcher.DispatchReservation secondReservation = dispatcher.tryReserve().orElseThrow();
+        TaskDispatcher.DispatchReservation secondReservation = dispatcher.tryReserve("workflow-run-2").orElseThrow();
 
-        assertTrue(dispatcher.tryReserve().isEmpty());
+        assertTrue(dispatcher.tryReserve("workflow-run-3").isEmpty());
 
         secondReservation.close();
 
-        assertTrue(dispatcher.tryReserve().isPresent());
+        assertTrue(dispatcher.tryReserve("workflow-run-3").isPresent());
     }
+
+    @Test
+    void advancesWaitingWorkflowWhenCapacityIsReleased() {
+        TaskDispatcher taskDispatcher = createDispatcher(1);
+
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
+
+        assertTrue(taskDispatcher.tryReserve("workflow-run-2").isEmpty());
+
+        reservation.close();
+
+        verify(workflowAdvanceDispatcher).requestAdvance("workflow-run-2");
+    }
+
+    @Test
+    void doesNotRequestDuplicateAdvances() {
+        TaskDispatcher taskDispatcher = createDispatcher(1);
+
+        TaskDispatcher.DispatchReservation reservation = taskDispatcher.tryReserve("workflow-run-1").orElseThrow();
+
+        assertTrue(taskDispatcher.tryReserve("workflow-run-2").isEmpty());
+        assertTrue(taskDispatcher.tryReserve("workflow-run-2").isEmpty());
+
+        reservation.close();
+
+        verify(workflowAdvanceDispatcher, times(1)).requestAdvance("workflow-run-2");
+    }
+
 
     private TaskDispatcher createDispatcher(int capacity) {
         TaskDispatcher taskDispatcher = new TaskDispatcher(executorService, taskWorker, capacity);

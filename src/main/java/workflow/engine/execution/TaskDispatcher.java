@@ -1,6 +1,9 @@
 package workflow.engine.execution;
 
+import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Semaphore;
 import workflow.engine.compilation.CompiledTask;
@@ -11,6 +14,7 @@ public class TaskDispatcher implements AutoCloseable {
     private final TaskWorker taskWorker;
     private volatile WorkflowAdvanceDispatcher workflowAdvanceDispatcher;
     private final Semaphore workerCapacity;
+    private final Set<String> waitingWorkflowRunIds = new LinkedHashSet<>();
 
     public TaskDispatcher(ExecutorService executorService, TaskWorker taskWorker, int maxWorkers) {
         if (executorService == null) {
@@ -30,13 +34,40 @@ public class TaskDispatcher implements AutoCloseable {
         this.workerCapacity = new Semaphore(maxWorkers);
     }
 
-    public Optional<DispatchReservation> tryReserve() {
+    public synchronized Optional<DispatchReservation> tryReserve(String workflowRunId) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
         boolean acquired = workerCapacity.tryAcquire();
 
         if (acquired) {
+            waitingWorkflowRunIds.remove(workflowRunId);
+
             return Optional.of(new DispatchReservation());
         } else {
+            waitingWorkflowRunIds.add(workflowRunId);
+
             return Optional.empty();
+        }
+    }
+
+    private void releaseWorkerCapacity() {
+        String waitingWorkflowRunId = null;
+
+        synchronized (this) {
+            workerCapacity.release();
+
+            Iterator<String> iterator = waitingWorkflowRunIds.iterator();
+
+            if (iterator.hasNext()) {
+                waitingWorkflowRunId = iterator.next();
+                iterator.remove();
+            }
+        }
+
+        if (waitingWorkflowRunId != null) {
+            workflowAdvanceDispatcher.requestAdvance(waitingWorkflowRunId);
         }
     }
 
@@ -95,14 +126,14 @@ public class TaskDispatcher implements AutoCloseable {
                             try {
                                 taskWorker.executeClaimedTask(compiledTask, claimedTask);
                             } finally {
-                                workerCapacity.release();
+                                releaseWorkerCapacity();
 
                                 workflowAdvanceDispatcher.requestAdvance(claimedTask.getTaskRunSnapshot().getWorkflowRunId());
                             }
                         }
                 );
             } catch (RuntimeException exception) {
-                workerCapacity.release();
+                releaseWorkerCapacity();
 
                 submitted = false;
                 closed = true;
@@ -122,7 +153,7 @@ public class TaskDispatcher implements AutoCloseable {
             closed = true;
 
             if (!(submitted)) {
-                workerCapacity.release();
+                releaseWorkerCapacity();
             }
         }
     }

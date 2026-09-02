@@ -558,10 +558,10 @@ class TaskWorkerTest {
         when(taskRun.getTaskId()).thenReturn("task-1");
         when(taskRun.getIdempotencyKey()).thenReturn("workflow-run-1:task-1");
         when(taskRun.getVersion()).thenReturn(2L);
-        when(taskRun.getFailedExecutionCount()).thenReturn(1);
+        when(taskRun.getFailedExecutionCount()).thenReturn(0);
 
         when(taskAttempt.getAttemptId()).thenReturn("attempt-1");
-        when(taskAttempt.getAttemptNumber()).thenReturn(2);
+        when(taskAttempt.getAttemptNumber()).thenReturn(1);
         when(taskAttempt.getVersion()).thenReturn(2L);
 
         return new TaskAttemptSnapshotResult(taskRun, taskAttempt);
