@@ -105,6 +105,10 @@ public class WorkflowEngine implements AutoCloseable {
         return stateManager.getCompiledWorkflow(compiledWorkflowId);
     }
 
+    public Map<String, CompiledWorkflowSnapshot> getCompiledWorkflows() {
+        return stateManager.getCompiledWorkflows();
+    }
+
     public Map<String, WorkflowRunSnapshot> getRuns() {
         return stateManager.getWorkflowRuns();
     }

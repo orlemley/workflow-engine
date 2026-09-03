@@ -10,6 +10,7 @@ import workflow.engine.workflow.Dependency;
 import workflow.web.dto.DependencyDto;
 import workflow.web.dto.compiledworkflow.CompiledTaskSummaryDto;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
+import workflow.web.dto.compiledworkflow.CompiledWorkflowSummaryResponse;
 import workflow.web.mappers.CompiledWorkflowMapper;
 
 import java.util.*;
@@ -56,5 +57,18 @@ public class CompiledWorkflowService {
         }
 
         return new CompiledWorkflowResponse(compiledWorkflowSnapshot.getCompiledWorkflowId(), compiledWorkflowSnapshot.getWorkflowId(), compiledTaskSummaryDtos, dependencyDtos, compiledWorkflowSnapshot.getCreationTime());
+    }
+
+    public List<CompiledWorkflowSummaryResponse> getCompiledWorkflows() {
+        Map<String, CompiledWorkflowSnapshot> compiledWorkflowSnapshots = workflowEngine.getCompiledWorkflows();
+        List<CompiledWorkflowSummaryResponse> compiledWorkflowSummaryResponses = new ArrayList<>();
+
+        for (CompiledWorkflowSnapshot compiledWorkflowSnapshot : compiledWorkflowSnapshots.values()) {
+            CompiledWorkflowSummaryResponse compiledWorkflowSummaryResponse = new CompiledWorkflowSummaryResponse(compiledWorkflowSnapshot.getCompiledWorkflowId(), compiledWorkflowSnapshot.getWorkflowId(), compiledWorkflowSnapshot.getCreationTime());
+
+            compiledWorkflowSummaryResponses.add(compiledWorkflowSummaryResponse);
+        }
+
+        return compiledWorkflowSummaryResponses;
     }
 }

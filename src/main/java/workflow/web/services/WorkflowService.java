@@ -56,17 +56,17 @@ public class WorkflowService {
         return convertToWorkflowResponse(storedWorkflowDefinition);
     }
 
-    public List<WorkflowResponse> getWorkflows() {
+    public List<WorkflowSummaryResponse> getWorkflows() {
         List<StoredWorkflowDefinition> storedWorkflowDefinitions = workflowDefinitionRepository.getWorkflowDefinitions();
-        List<WorkflowResponse> workflowResponses = new ArrayList<>();
+        List<WorkflowSummaryResponse> workflowSummaryResponses = new ArrayList<>();
 
         for (StoredWorkflowDefinition storedWorkflowDefinition : storedWorkflowDefinitions) {
-            WorkflowResponse workflowResponse = convertToWorkflowResponse(storedWorkflowDefinition);
+            WorkflowSummaryResponse workflowSummaryResponse = convertToWorkflowSummaryResponse(storedWorkflowDefinition);
 
-            workflowResponses.add(workflowResponse);
+            workflowSummaryResponses.add(workflowSummaryResponse);
         }
 
-        return workflowResponses;
+        return workflowSummaryResponses;
     }
 
     public WorkflowResponse getWorkflow(String workflowId) {
@@ -135,6 +135,16 @@ public class WorkflowService {
                 storedWorkflowDefinition.getUpdateTime(),
                 storedWorkflowDefinition.getWorkflowDefinition(),
                 storedWorkflowDefinition.getWorkflowLayout()
+        );
+    }
+
+    private WorkflowSummaryResponse convertToWorkflowSummaryResponse(StoredWorkflowDefinition storedWorkflowDefinition) {
+        return new WorkflowSummaryResponse(
+                storedWorkflowDefinition.getId(),
+                storedWorkflowDefinition.getName(),
+                storedWorkflowDefinition.getVersion(),
+                storedWorkflowDefinition.getCreationTime(),
+                storedWorkflowDefinition.getUpdateTime()
         );
     }
 }

@@ -22,6 +22,8 @@ public interface ExecutionStateManager {
             String compiledWorkflowId
     );
 
+    Map<String, CompiledWorkflowSnapshot> getCompiledWorkflows();
+
     Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(
             String workflowRunId,
             String compiledWorkflowId

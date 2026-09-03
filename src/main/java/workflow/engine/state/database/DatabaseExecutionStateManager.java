@@ -232,6 +232,39 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
+    public Map<String, CompiledWorkflowSnapshot> getCompiledWorkflows() {
+        String sql = """
+                SELECT
+                    compiled_workflow_id,
+                    workflow_id,
+                    compiled_workflow_hash,
+                    compiled_workflow,
+                    creation_time
+                FROM compiled_workflows
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                Statement statement = connection.createStatement()
+        ) {
+            try (ResultSet resultSet = statement.executeQuery(sql)) {
+                Map<String, CompiledWorkflowSnapshot> compiledWorkflows = new LinkedHashMap<>();
+
+                while(resultSet.next()) {
+                    String compiledWorkflowId = resultSet.getObject("compiled_workflow_id", UUID.class).toString();
+                    CompiledWorkflowSnapshot compiledWorkflow = mapCompiledWorkflowSnapshot(resultSet);
+
+                    compiledWorkflows.put(compiledWorkflowId, compiledWorkflow);
+                }
+
+                return compiledWorkflows;
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
     public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
