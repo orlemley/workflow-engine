@@ -6,6 +6,7 @@ import WorkflowGraph from "../components/WorkflowGraph.tsx";
 import type {WorkflowTaskNode} from "../types/workflowTaskNode.ts";
 import type {TaskTypeDto} from "../types/taskTypeDto.ts";
 import type {TaskDefinitionDto} from "../types/taskDefinitionDto.ts";
+import type {RetryPolicyDto} from "../types/retryPolicyDto";
 
 function WorkflowPage() {
     const [taskTypeResponses, setTaskTypeResponses] = useState<TaskTypeResponse[]>([]);
@@ -58,8 +59,8 @@ function WorkflowPage() {
 
     // This looks strange but I looked it up and React Flow nodes are supposed to be in an array and not a map, so I have to go through every node
     function handleAllowSkippedChange(allowSkipped: boolean) {
-        setNodes((currentNodes) =>
-            currentNodes.map((node) => {
+        setNodes((currentNodes) => currentNodes.map(
+            (node) => {
                 if (node.id !== selectedTaskId) {
                     return node;
                 }
@@ -70,12 +71,43 @@ function WorkflowPage() {
                         ...node.data,
                         taskDefinition: {
                             ...node.data.taskDefinition,
-                            allowSkipped: allowSkipped,
-                        },
-                    },
+                            allowSkipped: allowSkipped
+                        }
+                    }
                 };
-            })
-        );
+            }
+        ));
+    }
+
+    function handleRetryPolicyChange(changes: Partial<RetryPolicyDto>) {
+        setNodes((currentNodes) => currentNodes.map(
+            (node) => {
+                if (node.id !== selectedTaskId) {
+                    return node;
+                }
+
+                // I will try to use ?? instead of ? for null defaults from now on
+                const currentPolicy = node.data.taskDefinition.retryPolicy ?? {
+                    strategy: "none",
+                    maxAttempts: 1,
+                    initialDelayMs: 0,
+                };
+
+                return {
+                    ...node,
+                    data: {
+                        ...node.data,
+                        taskDefinition: {
+                            ...node.data.taskDefinition,
+                            retryPolicy: {
+                                ...currentPolicy,
+                                ...changes
+                            }
+                        }
+                    }
+                };
+            }
+        ));
     }
 
     return (
@@ -105,6 +137,56 @@ function WorkflowPage() {
                             <p>ID: {selectedTask.id}</p>
                             <p>Type: {selectedTask.type.name}</p>
                             <p>Version: {selectedTask.type.version}</p>
+
+                            <fieldset>
+                                <legend>Retry Policy</legend>
+
+                                <label>
+                                    Strategy
+                                    <select
+                                        value={selectedTask.retryPolicy?.strategy ?? "none"}
+                                        onChange={(event) => handleRetryPolicyChange({strategy: event.target.value})}
+                                    >
+                                        <option value="none">None</option>
+                                        <option value="fixed-delay">Fixed delay</option>
+                                        <option value="exponential-backoff">Exponential backoff</option>
+                                    </select>
+                                </label>
+
+                                <label>
+                                    Maximum attempts
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        step={1}
+                                        value={selectedTask.retryPolicy?.maxAttempts ?? 1}
+                                        onChange={(event) => {
+                                            const value = event.target.valueAsNumber;
+
+                                            if (Number.isInteger(value) && value >= 1) {
+                                                handleRetryPolicyChange({maxAttempts: value});
+                                            }
+                                        }}
+                                    />
+                                </label>
+
+                                <label>
+                                    Initial delay (milliseconds)
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        step={1}
+                                        value={selectedTask.retryPolicy?.initialDelayMs ?? 0}
+                                        onChange={(event) => {
+                                            const value = event.target.valueAsNumber;
+
+                                            if (Number.isSafeInteger(value) && value >= 0) {
+                                                handleRetryPolicyChange({initialDelayMs: value});
+                                            }
+                                        }}
+                                    />
+                                </label>
+                            </fieldset>
 
                             <label>
                                 <input
