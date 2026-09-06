@@ -1,3 +1,6 @@
+import type {WorkflowDefinitionDto} from "./workflowDefinitionDto.ts";
+import type {WorkflowLayoutDto} from "./workflowLayoutDto.ts";
+
 export type WorkflowResponse = {
     id: string;
     name: string;

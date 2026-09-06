@@ -1,4 +1,6 @@
-import type {TaskType} from "./taskType.ts";
+import type {TaskTypeDto} from "./taskTypeDto.ts";
+import type {RetryPolicyDto} from "./retryPolicyDto.ts";
+import type {TaskConditionDto} from "./taskConditionDto.ts";
 
 export type TaskDefinitionDto = {
     id: string;
