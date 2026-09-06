@@ -1,5 +1,8 @@
 import { useNavigate, Route, Routes } from "react-router-dom";
 import "./App.css";
+import WorkflowRunsPage from "./pages/WorkflowRunsPage.tsx";
+import CompiledWorkflowsPage from "./pages/CompiledWorkflowsPage.tsx";
+import WorkflowsPage from "./pages/WorkflowsPage.tsx";
 
 function HomePage() {
     return (
@@ -8,28 +11,6 @@ function HomePage() {
             <p>Select something from the menu.</p>
         </>
     );
-}
-
-function WorkflowsPage() {
-    return (
-        <>
-            <h1>Workflows</h1>
-
-            <ul>
-                <li>Example Workflow 1</li>
-                <li>Example Workflow 2</li>
-                <li>Example Workflow 3</li>
-            </ul>
-        </>
-    );
-}
-
-function CompiledPage() {
-    return <h1>Compiled Workflows</h1>;
-}
-
-function RunsPage() {
-    return <h1>Workflow Runs</h1>;
 }
 
 function Sidebar() {
@@ -51,12 +32,12 @@ function Sidebar() {
                 Workflows
             </button>
 
-            <button onClick={() => navigate("/compiled")}>
-                Compiled
+            <button onClick={() => navigate("/compiled-workflows")}>
+                Compiled Workflows
             </button>
 
-            <button onClick={() => navigate("/runs")}>
-                Runs
+            <button onClick={() => navigate("/workflow-runs")}>
+                Workflow Runs
             </button>
         </aside>
     );
@@ -70,9 +51,36 @@ function App() {
             <main className="content">
                 <Routes>
                     <Route path="/" element={<HomePage />} />
-                    <Route path="/workflows" element={<WorkflowsPage />} />
-                    <Route path="/compiled" element={<CompiledPage />} />
-                    <Route path="/runs" element={<RunsPage />} />
+
+                    <Route
+                        path="/workflows"
+                        element={<WorkflowsPage />}
+                    />
+
+                    <Route
+                        path="/workflows/:workflowId"
+                        element={<WorkflowPage />}
+                    />
+
+                    <Route
+                        path="/compiled-workflows"
+                        element={<CompiledWorkflowsPage />}
+                    />
+
+                    <Route
+                        path="/compiled-workflows/:compiledWorkflowId"
+                        element={<CompiledWorkflowPage />}
+                    />
+
+                    <Route
+                        path="/workflow-runs"
+                        element={<WorkflowRunsPage />}
+                    />
+
+                    <Route
+                        path="/workflow-runs/:workflowRunId"
+                        element={<WorkflowRunPage />}
+                    />
                 </Routes>
             </main>
         </div>

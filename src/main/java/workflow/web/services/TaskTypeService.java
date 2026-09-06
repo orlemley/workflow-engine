@@ -5,6 +5,7 @@ import workflow.engine.task.TaskRegistry;
 import workflow.engine.task.TaskType;
 import workflow.engine.task.TaskTypeRegistration;
 import workflow.web.dto.tasktype.SchemaDto;
+import workflow.web.dto.tasktype.TaskTypeDto;
 import workflow.web.dto.tasktype.TaskTypeResponse;
 import workflow.web.mappers.SchemaMapper;
 
@@ -43,8 +44,7 @@ public class TaskTypeService {
 
             taskTypeResponses.add(
                     new TaskTypeResponse(
-                            taskType.getName(),
-                            taskType.getVersion(),
+                            new TaskTypeDto(taskType.getName(), taskType.getVersion()),
                             inputSchema,
                             outputSchema
                     )
