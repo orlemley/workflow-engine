@@ -1,4 +1,4 @@
-export type TaskType = {
+export type TaskTypeDto = {
     name: string;
     version: number;
-}
+};
