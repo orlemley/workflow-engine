@@ -104,7 +104,7 @@ public class WorkflowService {
         return deleted;
     }
 
-    public CompiledWorkflowResponse compileWorkflow(String workflowId) {
+    public CompiledWorkflowResponse compileWorkflow(String workflowId, long expectedVersion) {
         Optional<StoredWorkflowDefinition> optionalStoredWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinition(workflowId);
 
         if (optionalStoredWorkflowDefinition.isEmpty()) {
@@ -112,6 +112,10 @@ public class WorkflowService {
         }
 
         StoredWorkflowDefinition storedWorkflowDefinition = optionalStoredWorkflowDefinition.get();
+
+        if (storedWorkflowDefinition.getVersion() != expectedVersion) {
+            throw new WorkflowVersionConflictException(workflowId, expectedVersion);
+        }
 
         WorkflowDefinition workflowDefinition = workflowDefinitionMapper.convertToWorkflowDefinition(storedWorkflowDefinition.getWorkflowDefinition(), workflowId);
 

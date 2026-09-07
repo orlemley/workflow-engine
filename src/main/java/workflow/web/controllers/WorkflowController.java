@@ -52,8 +52,8 @@ public class WorkflowController {
     }
 
     @PostMapping("/{workflowId}/compile")
-    public CompiledWorkflowResponse compileWorkflow(@PathVariable String workflowId) {
-        CompiledWorkflowResponse compiledWorkflowResponse = workflowService.compileWorkflow(workflowId);
+    public CompiledWorkflowResponse compileWorkflow(@PathVariable String workflowId, @RequestBody long expectedVersion) {
+        CompiledWorkflowResponse compiledWorkflowResponse = workflowService.compileWorkflow(workflowId, expectedVersion);
 
         return compiledWorkflowResponse;
     }

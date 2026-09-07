@@ -1,4 +1,4 @@
-import {useEffect, useState} from "react";
+import {useEffect, useState, useRef} from "react";
 import TaskPalette from "../components/TaskPalette.tsx";
 import {
     addEdge,
@@ -15,12 +15,37 @@ import type {WorkflowTaskNode} from "../types/workflowTaskNode.ts";
 import type {TaskTypeDto} from "../types/taskTypeDto.ts";
 import type {TaskDefinitionDto} from "../types/taskDefinitionDto.ts";
 import type {RetryPolicyDto} from "../types/retryPolicyDto";
-import {useNavigate, useParams} from "react-router-dom";
+import {Link, useNavigate, useParams, useBlocker} from "react-router-dom";
 import type {WorkflowResponse} from "../types/workflowResponse";
 import type {TaskConditionDto} from "../types/taskConditionDto";
 import type {UpdateWorkflowRequest} from "../types/updateWorkflowRequest";
 import type {TaskLayoutPosition} from "../types/taskLayoutPosition";
 import type {CreateWorkflowRequest} from "../types/createWorkflowRequest";
+import type {CompiledWorkflowResponse} from "../types/compiledWorkflowResponse";
+
+function getWorkflowSnapshot(name: string, nodes: WorkflowTaskNode[], edges: Edge[]): string {
+    return JSON.stringify(
+        {
+            name: name,
+            tasks: nodes.map((node) => (
+                {
+                    id: node.id,
+                    taskDefinition: node.data.taskDefinition,
+                    position: node.position,
+                }
+            )).sort((a, b) => a.id.localeCompare(b.id)),
+            dependencies: edges.map((edge) => (
+                {
+                    from: edge.source,
+                    to: edge.target,
+                }
+            )).sort((a, b) => (
+                a.from.localeCompare(b.from)
+                || a.to.localeCompare(b.to)
+            )),
+        }
+    );
+}
 
 function WorkflowPage() {
     const {workflowId} = useParams();
@@ -53,9 +78,33 @@ function WorkflowPage() {
     const [conditionRightText, setConditionRightText] = useState("");
     const [conditionError, setConditionError] = useState<string | null>(null);
 
+    const [configDraftChanged, setConfigDraftChanged] = useState(false);
+    const [conditionDraftChanged, setConditionDraftChanged] = useState(false);
+    const hasUnappliedChanges = configDraftChanged || conditionDraftChanged;
+
+    const [savedSnapshot, setSavedSnapshot] = useState(() => getWorkflowSnapshot("", [], []));
+    const currentSnapshot = getWorkflowSnapshot(workflowName, nodes, edges);
+    const editorReady = isNewWorkflow || loadedWorkflowId === workflowId;
+    const hasUnsavedChanges = editorReady && currentSnapshot !== savedSnapshot;
+    const needsLeaveWarning = hasUnappliedChanges || hasUnsavedChanges;
+
+    const savedCreationPath = useRef<string | null>(null);
+
+    const blocker = useBlocker(({nextLocation}) => {
+        if (nextLocation.pathname === savedCreationPath.current) {
+            return false;
+        }
+
+        return needsLeaveWarning || saving;
+    });
+
     const [saving, setSaving] = useState(false);
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
     const [saveError, setSaveError] = useState<string | null>(null);
+
+    const [compiling, setCompiling] = useState(false);
+    const [compileError, setCompileError] = useState<string | null>(null);
+    const [lastCompiledWorkflowId, setLastCompiledWorkflowId] = useState<string | null>(null);
 
     const selectedTaskTypeResponse = taskTypeResponses.find(
         (response) => (
@@ -65,6 +114,23 @@ function WorkflowPage() {
     );
 
     const configFields = selectedTaskTypeResponse?.inputSchema.fields ?? {};
+
+    // Adds event listener if it's not safe to leave
+    // Cleanup removes it at every update and then doesn't set another one if it's not needed
+    useEffect(() => {
+        if (!needsLeaveWarning && !saving) {
+            return;
+        }
+
+        function handleBeforeUnload(event: BeforeUnloadEvent) {
+            event.preventDefault();
+            event.returnValue = "";
+        }
+
+        window.addEventListener("beforeunload", handleBeforeUnload);
+
+        return () => (window.removeEventListener("beforeunload", handleBeforeUnload));
+    }, [needsLeaveWarning, saving]);
 
     useEffect(() => {
         fetch("/api/task-types")
@@ -136,6 +202,7 @@ function WorkflowPage() {
                 setSelectedTaskId(null);
                 setLoadError(null);
                 setLoadedWorkflowId(workflow.id);
+                setSavedSnapshot(getWorkflowSnapshot(workflow.name, loadedNodes, loadedEdges));
             } catch (error) {
                 if (!(controller.signal.aborted)) {
                     setLoadError(error instanceof Error ? error.message : "Could not load workflow");
@@ -177,6 +244,20 @@ function WorkflowPage() {
     }
 
     function handleSelectTask(taskId: string | null) {
+        if (taskId === selectedTaskId) {
+            return;
+        }
+
+        if (hasUnappliedChanges) {
+            window.alert("Apply or discard your task edits before changing selection.");
+
+            return;
+        }
+
+        selectTask(taskId);
+    }
+
+    function selectTask(taskId: string | null) {
         const node = nodes.find((node) => node.id === taskId);
         const task: TaskDefinitionDto | null = node?.data.taskDefinition ?? null;
 
@@ -190,6 +271,9 @@ function WorkflowPage() {
         setConditionOperator(condition?.operator ?? "equals");
         setConditionRightText(condition ? JSON.stringify(condition.right) : "");
         setConditionError(null);
+
+        setConfigDraftChanged(false);
+        setConditionDraftChanged(false);
     }
 
     // This looks strange but I looked it up and React Flow nodes are supposed to be in an array and not a map, so I have to go through every node
@@ -276,6 +360,8 @@ function WorkflowPage() {
                 }
             );
 
+            setConditionDraftChanged(false);
+
             setConditionError(null);
         } catch (error) {
             if (error instanceof SyntaxError) {
@@ -334,6 +420,8 @@ function WorkflowPage() {
                 }
             ));
 
+            setConfigDraftChanged(false);
+
             setConfigError(null);
         } catch {
             setConfigError('Invalid JSON. Check commas, braces, and double quotes.');
@@ -362,7 +450,13 @@ function WorkflowPage() {
     }
 
     function handleDeleteSelectedTask() {
-        if (!selectedTaskId) {
+        if (!(selectedTaskId)) {
+            return;
+        }
+
+        if (hasUnappliedChanges) {
+            window.alert("Apply or discard your task edits before deleting.");
+
             return;
         }
 
@@ -387,8 +481,28 @@ function WorkflowPage() {
         }
     }
 
-    async function handleSaveWorkflow() {
+    async function handleBeforeDelete({nodes: nodesToDelete}: { nodes: WorkflowTaskNode[]; edges: Edge[]; }): Promise<boolean> {
         if (saving) {
+            return false;
+        }
+
+        const deletesSelectedTask = nodesToDelete.some(
+            (node) => node.id === selectedTaskId
+        );
+
+        if (deletesSelectedTask && hasUnappliedChanges) {
+            window.alert("Apply or discard your task edits before deleting.");
+
+            return false;
+        }
+
+        return true;
+    }
+
+    async function handleSaveWorkflow() {
+        // Return if compiling here because the one place we don't want something to be able to be saved
+        // is when it might introduce a race between compiling and saving or cause partial state to compile
+        if (saving || compiling) {
             return;
         }
 
@@ -400,6 +514,11 @@ function WorkflowPage() {
 
         setSaveMessage(null);
         setSaveError(null);
+
+        if (hasUnappliedChanges) {
+            setSaveError("Apply or discard your task edits before saving.");
+            return;
+        }
 
         if (!workflowName.trim() || workflowName.length > 200) {
             setSaveError("Enter a workflow name between 1 and 200 characters.");
@@ -432,6 +551,8 @@ function WorkflowPage() {
                 taskLayoutPositions: taskLayoutPositions,
             },
         };
+
+        const submittedSnapshot = getWorkflowSnapshot(workflowName, nodes, edges);
 
         let url: string;
         let method: string;
@@ -474,8 +595,13 @@ function WorkflowPage() {
 
             const savedWorkflow: WorkflowResponse = await response.json();
 
+            setSavedSnapshot(submittedSnapshot);
+
             if (isNewWorkflow) {
-                navigate(`/workflows/${encodeURIComponent(savedWorkflow.id)}`, {replace: true});
+                const path = `/workflows/${encodeURIComponent(savedWorkflow.id)}`;
+
+                savedCreationPath.current = path;
+                navigate(path, {replace: true});
             } else {
                 setWorkflowVersion(savedWorkflow.version);
                 setSaveMessage("Workflow snapshot saved successfully.");
@@ -484,6 +610,58 @@ function WorkflowPage() {
             setSaveError(error instanceof Error ? error.message : "Could not save workflow.");
         } finally {
             setSaving(false);
+        }
+    }
+
+    async function handleCompileWorkflow() {
+        if (
+            !(workflowId)
+            || loadedWorkflowId !== workflowId
+            || saving
+            || compiling
+            || workflowVersion === null
+        ) {
+            return;
+        }
+
+        setCompileError(null);
+        setLastCompiledWorkflowId(null);
+
+        if (hasUnappliedChanges || hasUnsavedChanges) {
+            setCompileError("Apply your task edits and save the workflow before compiling.");
+
+            return;
+        }
+
+        setCompiling(true);
+
+        try {
+            const response = await fetch(
+                `/api/workflows/${encodeURIComponent(workflowId)}/compile`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(
+                        {
+                            expectedVersion: workflowVersion
+                        }
+                    )
+                }
+            );
+
+            if (!(response.ok)) {
+                throw new Error(`Could not compile workflow (${response.status}).`);
+            }
+
+            const compiledWorkflow: CompiledWorkflowResponse = await response.json();
+
+            setLastCompiledWorkflowId(compiledWorkflow.compiledWorkflowId);
+        } catch (error) {
+            setCompileError(error instanceof Error ? error.message : "Could not compile workflow.");
+        } finally {
+            setCompiling(false);
         }
     }
 
@@ -497,7 +675,7 @@ function WorkflowPage() {
 
     return (
         <div>
-            <label>
+            <label inert={saving}>
                 Workflow name
                 <input
                     type="text"
@@ -512,13 +690,71 @@ function WorkflowPage() {
             <button
                 type="button"
                 onClick={handleSaveWorkflow}
-                disabled={saving || (!(isNewWorkflow) && workflowVersion === null)}
+                disabled={saving || hasUnappliedChanges || (!(isNewWorkflow) && workflowVersion === null)}
             >
                 {saving ? "Saving..." : "Save"}
             </button>
 
+            <p>
+                {hasUnappliedChanges ? "Unapplied task edits"
+                    : hasUnsavedChanges ? "Unsaved workflow changes" : "No unsaved changes"}
+            </p>
+
             {saveError ? <p role="alert">{saveError}</p> : null}
             {saveMessage ? <p role="status">{saveMessage}</p> : null}
+
+            {blocker.state === "blocked" && (
+                <div role="alertdialog" aria-labelledby="leave-warning">
+                    <p id="leave-warning">
+                        {saving ? "A save is in progress. Please stay until it finishes." : "You have unfinished changes. Leave and discard them?"}
+                    </p>
+
+                    <button type="button" onClick={() => blocker.reset()}>
+                        Stay
+                    </button>
+
+                    {!(saving) && (
+                        <button type="button" onClick={() => blocker.proceed()}>
+                            Leave without saving
+                        </button>
+                    )}
+                </div>
+            )}
+
+            <button
+                type="button"
+                onClick={handleCompileWorkflow}
+                /* I might change the other buttons to disabled instead of inert
+                 but I want to see which one works better first */
+                disabled={
+                    isNewWorkflow ||
+                    workflowVersion === null ||
+                    !editorReady ||
+                    saving ||
+                    compiling ||
+                    hasUnappliedChanges ||
+                    hasUnsavedChanges
+                }
+            >
+                {compiling ? "Compiling..." : "Compile"}
+            </button>
+
+            {lastCompiledWorkflowId && (
+                <p role="status">
+                    Compilation succeeded.{" "}
+                    <Link
+                        to={`/compiled-workflows/${encodeURIComponent(lastCompiledWorkflowId)}`}
+                    >
+                        Open compiled workflow
+                    </Link>
+                </p>
+            )}
+
+            {isNewWorkflow ? <p>Create the workflow before compiling it.</p> : null}
+
+            {(hasUnappliedChanges || hasUnsavedChanges) ? <p>Apply and save your changes before compiling.</p> : null}
+
+            {compileError ? <p role="alert">{compileError}</p> : null}
 
             <div className="workflow-editor">
                 <TaskPalette taskTypes={taskTypes} />
@@ -534,6 +770,7 @@ function WorkflowPage() {
                             onAddTask={handleAddTask}
                             onSelectTask={handleSelectTask}
                             onNodesDelete={handleNodesDelete}
+                            onBeforeDelete={handleBeforeDelete}
                         />
                     </ReactFlowProvider>
                 </div>
@@ -546,6 +783,20 @@ function WorkflowPage() {
                             <p>ID: {selectedTask.id}</p>
                             <p>Type: {selectedTask.type.name}</p>
                             <p>Version: {selectedTask.type.version}</p>
+
+                            {hasUnappliedChanges && (
+                                <div>
+                                    <p>You have unapplied task edits.</p>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => selectTask(selectedTaskId)}
+                                        inert={saving}
+                                    >
+                                        Discard unapplied edits
+                                    </button>
+                                </div>
+                            )}
 
                             <fieldset>
                                 <legend>Configuration</legend>
@@ -562,7 +813,7 @@ function WorkflowPage() {
                                     )}
                                 </ul>
 
-                                <label>
+                                <label inert={saving}>
                                     Configuration JSON
                                     <textarea
                                         rows={12}
@@ -570,13 +821,14 @@ function WorkflowPage() {
                                         onChange={(event) => {
                                             setConfigText(event.target.value);
                                             setConfigError(null);
+                                            setConfigDraftChanged(true);
                                         }}
                                     />
                                 </label>
 
                                 <p>Apply your changes before selecting another task.</p>
 
-                                <button type="button" onClick={handleApplyConfig}>
+                                <button type="button" onClick={handleApplyConfig} inert={saving}>
                                     Apply configuration
                                 </button>
 
@@ -586,7 +838,7 @@ function WorkflowPage() {
                             <fieldset>
                                 <legend>Retry Policy</legend>
 
-                                <label>
+                                <label inert={saving}>
                                     Strategy
                                     <select
                                         value={selectedTask.retryPolicy?.strategy ?? "none"}
@@ -598,7 +850,7 @@ function WorkflowPage() {
                                     </select>
                                 </label>
 
-                                <label>
+                                <label inert={saving}>
                                     Maximum attempts
                                     <input
                                         type="number"
@@ -615,7 +867,7 @@ function WorkflowPage() {
                                     />
                                 </label>
 
-                                <label>
+                                <label inert={saving}>
                                     Initial delay (milliseconds)
                                     <input
                                         type="number"
@@ -638,20 +890,26 @@ function WorkflowPage() {
 
                                 <p>{selectedTask.condition ? "This task has an applied condition." : "This task has no condition."}</p>
 
-                                <label>
+                                <label inert={saving}>
                                     Left value (JSON)
                                     <input
                                         type="text"
                                         value={conditionLeftText}
-                                        onChange={(event) => setConditionLeftText(event.target.value)}
+                                        onChange={(event) => {
+                                            setConditionLeftText(event.target.value);
+                                            setConditionDraftChanged(true);
+                                        }}
                                     />
                                 </label>
 
-                                <label>
+                                <label inert={saving}>
                                     Operator
                                     <select
                                         value={conditionOperator}
-                                        onChange={(event) => setConditionOperator(event.target.value)}
+                                        onChange={(event) => {
+                                            setConditionOperator(event.target.value);
+                                            setConditionDraftChanged(true);
+                                        }}
                                     >
                                         <option value="equals">Equals</option>
                                         <option value="not-equals">Does not equal</option>
@@ -662,25 +920,40 @@ function WorkflowPage() {
                                     </select>
                                 </label>
 
-                                <label>
+                                <label inert={saving}>
                                     Right value (JSON)
                                     <input
                                         type="text"
                                         value={conditionRightText}
-                                        onChange={(event) => setConditionRightText(event.target.value)}
+                                        onChange={(event) => {
+                                            setConditionRightText(event.target.value);
+                                            setConditionDraftChanged(true);
+                                        }}
                                     />
                                 </label>
 
                                 <p>Apply changes before selecting another task.</p>
 
-                                <button type="button" onClick={handleApplyCondition}>Apply condition</button>
+                                <button
+                                    type="button"
+                                    onClick={handleApplyCondition}
+                                    inert={saving}
+                                >
+                                    Apply condition
+                                </button>
 
-                                <button type="button" onClick={handleRemoveCondition}>Remove condition</button>
+                                <button
+                                    type="button"
+                                    onClick={handleRemoveCondition}
+                                    inert={saving}
+                                >
+                                    Remove condition
+                                </button>
 
                                 {conditionError ? <p role="alert">{conditionError}</p> : null}
                             </fieldset>
 
-                            <label>
+                            <label inert={saving}>
                                 <input
                                     type="checkbox"
                                     checked={selectedTask.allowSkipped}
@@ -691,7 +964,11 @@ function WorkflowPage() {
                                 Allow skipped dependencies
                             </label>
 
-                            <button type="button" onClick={handleDeleteSelectedTask}>
+                            <button
+                                type="button"
+                                onClick={handleDeleteSelectedTask}
+                                inert={saving}
+                            >
                                 Delete task
                             </button>
                         </div>

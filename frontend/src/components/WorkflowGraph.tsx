@@ -1,5 +1,5 @@
 import {
-    ReactFlow, useReactFlow, type Edge, type OnConnect, type OnEdgesChange, type OnNodesChange, type XYPosition,
+    ReactFlow, useReactFlow, type Edge, type OnConnect, type OnEdgesChange, type OnNodesChange, type OnBeforeDelete, type XYPosition,
     Controls, Background
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -16,11 +16,12 @@ type WorkflowGraphProps = {
     onAddTask: (taskType: TaskTypeDto, position: XYPosition) => void;
     onSelectTask: (taskId: string | null) => void;
     onNodesDelete: (nodes: WorkflowTaskNode[]) => void;
+    onBeforeDelete: OnBeforeDelete<WorkflowTaskNode, Edge>;
 };
 
 const nodeTypes = {workflowTask: WorkflowTaskNodeView};
 
-function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, onAddTask, onSelectTask, onNodesDelete}: WorkflowGraphProps) {
+function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, onAddTask, onSelectTask, onNodesDelete, onBeforeDelete}: WorkflowGraphProps) {
     const { screenToFlowPosition } = useReactFlow();
 
     function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -57,6 +58,7 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
             onNodeClick={(_event, node) => onSelectTask(node.id)}
             onPaneClick={() => onSelectTask(null)}
             onNodesDelete={onNodesDelete}
+            onBeforeDelete={onBeforeDelete}
             deleteKeyCode={["Backspace", "Delete"]}
             fitView
         >
