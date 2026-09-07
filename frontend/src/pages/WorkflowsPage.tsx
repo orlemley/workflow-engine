@@ -1,6 +1,6 @@
-import { useNavigate } from "react-router-dom";
+import {useNavigate} from "react-router-dom";
 import ResourceList from "../components/ResourceList";
-import type { WorkflowSummary } from "../types/workflowSummary.ts";
+import type {WorkflowSummaryResponse} from "../types/workflowSummaryResponse.ts";
 
 function WorkflowsPage() {
     const navigate = useNavigate();
@@ -9,7 +9,14 @@ function WorkflowsPage() {
         <div>
             <h1>Workflows</h1>
 
-            <ResourceList<WorkflowSummary>
+            <button
+                type="button"
+                onClick={() => navigate("/workflows/new")}
+            >
+                New workflow
+            </button>
+
+            <ResourceList<WorkflowSummaryResponse>
                 url="/api/workflows"
                 getId={(workflow) => workflow.id}
 

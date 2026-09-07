@@ -25,3 +25,7 @@ body,
   flex: 1;
   padding: 24px;
 }
+
+.workflow-canvas {
+  height: 600px;
+}

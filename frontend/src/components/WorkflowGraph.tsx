@@ -1,6 +1,9 @@
-import {ReactFlow, useReactFlow, type Edge, type OnConnect, type OnEdgesChange, type OnNodesChange, type XYPosition} from "@xyflow/react";
+import {
+    ReactFlow, useReactFlow, type Edge, type OnConnect, type OnEdgesChange, type OnNodesChange, type XYPosition,
+    Controls, Background
+} from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type {WorkflowTaskNode} from "../types/workflowTaskNode.tsx";
+import type {WorkflowTaskNode} from "../types/workflowTaskNode.ts";
 import WorkflowTaskNodeView from "./WorkflowTaskNodeView.tsx";
 import type {TaskTypeDto} from "../types/taskTypeDto.ts";
 
@@ -12,11 +15,12 @@ type WorkflowGraphProps = {
     onConnect: OnConnect;
     onAddTask: (taskType: TaskTypeDto, position: XYPosition) => void;
     onSelectTask: (taskId: string | null) => void;
+    onNodesDelete: (nodes: WorkflowTaskNode[]) => void;
 };
 
 const nodeTypes = {workflowTask: WorkflowTaskNodeView};
 
-function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, onAddTask, onSelectTask,}: WorkflowGraphProps) {
+function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, onAddTask, onSelectTask, onNodesDelete}: WorkflowGraphProps) {
     const { screenToFlowPosition } = useReactFlow();
 
     function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -29,7 +33,7 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
 
         const rawTaskType = event.dataTransfer.getData("application/workflow-task");
 
-        if (!!rawTaskType) {
+        if (!(rawTaskType)) {
             return;
         }
 
@@ -39,8 +43,6 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
 
         onAddTask(taskType, position);
     }
-
-
 
     return (
         <ReactFlow<WorkflowTaskNode>
@@ -54,6 +56,8 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
             onDrop={handleDrop}
             onNodeClick={(_event, node) => onSelectTask(node.id)}
             onPaneClick={() => onSelectTask(null)}
+            onNodesDelete={onNodesDelete}
+            deleteKeyCode={["Backspace", "Delete"]}
             fitView
         >
             <Background />

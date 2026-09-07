@@ -3,6 +3,7 @@ import "./App.css";
 import WorkflowRunsPage from "./pages/WorkflowRunsPage.tsx";
 import CompiledWorkflowsPage from "./pages/CompiledWorkflowsPage.tsx";
 import WorkflowsPage from "./pages/WorkflowsPage.tsx";
+import WorkflowPage from "./pages/WorkflowPage.tsx";
 
 function HomePage() {
     return (
@@ -58,8 +59,13 @@ function App() {
                     />
 
                     <Route
+                        path="/workflows/new"
+                        element={<WorkflowPage key="new" />}
+                    />
+
+                    <Route
                         path="/workflows/:workflowId"
-                        element={<WorkflowPage />}
+                        element={<WorkflowPage key="existing" />}
                     />
 
                     <Route
