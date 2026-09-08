@@ -47,6 +47,20 @@ function getWorkflowSnapshot(name: string, nodes: WorkflowTaskNode[], edges: Edg
     );
 }
 
+function parseConditionValue(text: string): string | number | boolean {
+    const value: unknown = JSON.parse(text);
+
+    if (
+        typeof value === "string"
+        || typeof value === "boolean"
+        || (typeof value === "number" && Number.isFinite(value))
+    ) {
+        return value;
+    }
+
+    throw new Error("Use a JSON string, number, or boolean for each value.");
+}
+
 function WorkflowPage() {
     const {workflowId} = useParams();
     const navigate = useNavigate();
@@ -139,7 +153,7 @@ function WorkflowPage() {
     }, []);
 
     useEffect(() => {
-        if (!workflowId) {
+        if (!(workflowId)) {
             return;
         }
 
@@ -329,20 +343,6 @@ function WorkflowPage() {
         ));
     }
 
-    function parseConditionValue(text: string): string | number | boolean {
-        const value: unknown = JSON.parse(text);
-
-        if (
-            typeof value === "string"
-            || typeof value === "boolean"
-            || (typeof value === "number" && Number.isFinite(value))
-        ) {
-            return value;
-        }
-
-        throw new Error("Use a JSON string, number, or boolean for each value.");
-    }
-
     function handleApplyCondition() {
         if (!selectedTaskId) {
             return;
@@ -520,7 +520,7 @@ function WorkflowPage() {
             return;
         }
 
-        if (!workflowName.trim() || workflowName.length > 200) {
+        if (!(workflowName.trim()) || workflowName.length > 200) {
             setSaveError("Enter a workflow name between 1 and 200 characters.");
             return;
         }
@@ -563,7 +563,7 @@ function WorkflowPage() {
             method = "POST";
             request = workflowData;
         } else {
-            if (!workflowId || workflowVersion === null) {
+            if (!(workflowId) || workflowVersion === null) {
                 return;
             }
 
@@ -665,6 +665,9 @@ function WorkflowPage() {
         }
     }
 
+    // Useful so that I don't have to think about JSX when catching errors
+    // I tried to use a similar pattern with other things to display
+    // A goal is to separate state from display in the code
     if (loadError) {
         return <p role="alert">{loadError}</p>;
     }

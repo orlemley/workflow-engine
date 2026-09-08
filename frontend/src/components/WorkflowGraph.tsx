@@ -46,25 +46,27 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
     }
 
     return (
-        <ReactFlow<WorkflowTaskNode>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
-            onNodeClick={(_event, node) => onSelectTask(node.id)}
-            onPaneClick={() => onSelectTask(null)}
-            onNodesDelete={onNodesDelete}
-            onBeforeDelete={onBeforeDelete}
-            deleteKeyCode={["Backspace", "Delete"]}
-            fitView
-        >
-            <Background />
-            <Controls />
-        </ReactFlow>
+        <div className="react-flow">
+            <ReactFlow<WorkflowTaskNode>
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onConnect={onConnect}
+                onDragOver={handleDragOver}
+                onDrop={handleDrop}
+                onNodeClick={(_event, node) => onSelectTask(node.id)}
+                onPaneClick={() => onSelectTask(null)}
+                onNodesDelete={onNodesDelete}
+                onBeforeDelete={onBeforeDelete}
+                deleteKeyCode={["Backspace", "Delete"]}
+                fitView
+            >
+                <Background />
+                <Controls />
+            </ReactFlow>
+        </div>
     );
 }
 

@@ -1,11 +1,11 @@
-import type {TaskType} from "../types/taskType.ts";
+import type {TaskTypeDto} from "../types/taskTypeDto.ts";
 
 type TaskPaletteProps = {
-    taskTypes: TaskType[];
+    taskTypes: TaskTypeDto[];
 };
 
 function TaskPalette({ taskTypes }: TaskPaletteProps) {
-    function handleDragStart(event: React.DragEvent<HTMLDivElement>, taskType: TaskType) {
+    function handleDragStart(event: React.DragEvent<HTMLDivElement>, taskType: TaskTypeDto) {
         event.dataTransfer.setData(
             "application/workflow-task",
             JSON.stringify(taskType)

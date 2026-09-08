@@ -1,6 +1,6 @@
-import { useNavigate } from "react-router-dom";
+import {useNavigate} from "react-router-dom";
 import ResourceList from "../components/ResourceList";
-import type { CompiledWorkflowSummary } from "../types/compiledWorkflowSummary";
+import type {CompiledWorkflowSummaryResponse} from "../types/compiledWorkflowSummaryResponse";
 
 function CompiledWorkflowsPage() {
     const navigate = useNavigate();
@@ -9,7 +9,7 @@ function CompiledWorkflowsPage() {
         <div>
             <h1>Compiled Workflows</h1>
 
-            <ResourceList<CompiledWorkflowSummary>
+            <ResourceList<CompiledWorkflowSummaryResponse>
                 url="/api/compiled-workflows"
                 getId={(workflow) => workflow.compiledWorkflowId}
 
