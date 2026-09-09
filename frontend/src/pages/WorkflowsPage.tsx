@@ -18,16 +18,16 @@ function WorkflowsPage() {
 
             <ResourceList<WorkflowSummaryResponse>
                 url="/api/workflows"
-                getId={(workflow) => workflow.id}
+                getId={(workflowSummary) => workflowSummary.id}
 
-                renderButton={(workflow) => (
+                renderButton={(workflowSummary) => (
                     <>
-                        <strong>{workflow.name}</strong>
-                        <span>Version {workflow.version}</span>
+                        <strong>{workflowSummary.name}</strong>
+                        <span>Version {workflowSummary.version}</span>
                     </>
                 )}
 
-                onSelect={(workflow) => navigate(`/workflows/${workflow.id}`)}
+                onSelect={(workflowSummary) => navigate(`/workflows/${workflowSummary.id}`)}
             />
         </div>
     );

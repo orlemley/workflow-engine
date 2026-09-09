@@ -4,6 +4,8 @@ import WorkflowRunsPage from "./pages/WorkflowRunsPage.tsx";
 import CompiledWorkflowsPage from "./pages/CompiledWorkflowsPage.tsx";
 import WorkflowsPage from "./pages/WorkflowsPage.tsx";
 import WorkflowPage from "./pages/WorkflowPage.tsx";
+import CompiledWorkflowPage from "./pages/CompiledWorkflowPage.tsx";
+import WorkflowRunPage from "./pages/WorkflowRunPage.tsx";
 
 function HomePage() {
     return (

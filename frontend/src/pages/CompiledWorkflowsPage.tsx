@@ -11,16 +11,16 @@ function CompiledWorkflowsPage() {
 
             <ResourceList<CompiledWorkflowSummaryResponse>
                 url="/api/compiled-workflows"
-                getId={(workflow) => workflow.compiledWorkflowId}
+                getId={(compiledWorkflowSummary) => compiledWorkflowSummary.compiledWorkflowId}
 
-                renderButton={(workflow) => (
+                renderButton={(compiledWorkflowSummary) => (
                     <>
-                        <strong>{workflow.compiledWorkflowId}</strong>
-                        <span>Workflow: {workflow.workflowId}</span>
+                        <strong>{compiledWorkflowSummary.compiledWorkflowId}</strong>
+                        <span>Workflow: {compiledWorkflowSummary.workflowId}</span>
                     </>
                 )}
 
-                onSelect={(workflow) => navigate(`/compiled-workflows/${workflow.compiledWorkflowId}`)}
+                onSelect={(compiledWorkflowSummary) => navigate(`/compiled-workflows/${compiledWorkflowSummary.compiledWorkflowId}`)}
             />
         </div>
     );

@@ -24,16 +24,19 @@ function CompiledWorkflowPage() {
     const [runError, setRunError] = useState<string | null>(null);
 
     useEffect(() => {
-        if (!compiledWorkflowId) {
+        if (!(compiledWorkflowId)) {
             return;
         }
 
+        // Avoids typescript ignoring my narrowing because compiledWorkflowId was not defined in this scope
+        const validatedCompiledWorkflowId = compiledWorkflowId;
+
         const controller = new AbortController();
 
-        async function loadCompiledWorkflow(id: string) {
+        async function loadCompiledWorkflow() {
             try {
                 const response = await fetch(
-                    `/api/compiled-workflows/${encodeURIComponent(id)}`,
+                    `/api/compiled-workflows/${encodeURIComponent(validatedCompiledWorkflowId)}`,
                     {signal: controller.signal}
                 );
 
@@ -54,7 +57,7 @@ function CompiledWorkflowPage() {
             }
         }
 
-        void loadCompiledWorkflow(compiledWorkflowId);
+        void loadCompiledWorkflow();
 
         return () => controller.abort();
     }, [compiledWorkflowId]);

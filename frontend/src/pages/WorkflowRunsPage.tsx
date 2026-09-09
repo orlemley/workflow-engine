@@ -1,6 +1,6 @@
-import { useNavigate } from "react-router-dom";
+import {useNavigate} from "react-router-dom";
 import ResourceList from "../components/ResourceList";
-import type { WorkflowRunSummary } from "../types/workflowRunSummary";
+import type {WorkflowRunSummaryResponse} from "../types/workflowRunSummaryResponse";
 
 function WorkflowRunsPage() {
     const navigate = useNavigate();
@@ -9,18 +9,18 @@ function WorkflowRunsPage() {
         <div>
             <h1>Workflow Runs</h1>
 
-            <ResourceList<WorkflowRunSummary>
+            <ResourceList<WorkflowRunSummaryResponse>
                 url="/api/workflow-runs"
-                getId={(run) => run.workflowRunId}
+                getId={(workflowRunSummary) => workflowRunSummary.workflowRunId}
 
-                renderButton={(run) => (
+                renderButton={(workflowRunSummary) => (
                     <>
-                        <strong>{run.workflowRunId}</strong>
-                        <span>{run.workflowRunStatus}</span>
+                        <strong>{workflowRunSummary.workflowRunId}</strong>
+                        <span>{workflowRunSummary.workflowRunStatus}</span>
                     </>
                 )}
 
-                onSelect={(run) => navigate(`/workflow-runs/${run.workflowRunId}`)}
+                onSelect={(workflowRunSummary) => navigate(`/workflow-runs/${workflowRunSummary.workflowRunId}`)}
             />
         </div>
     );
