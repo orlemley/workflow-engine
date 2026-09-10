@@ -2,17 +2,64 @@ package workflow.web.exceptions;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
     @ExceptionHandler(WorkflowNotFoundException.class)
-    public ResponseEntity<String> handleWorkflowNotFound(WorkflowNotFoundException exception) {
+    public ResponseEntity<ApiErrorResponse> handleWorkflowNotFoundException(WorkflowNotFoundException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_NOT_FOUND", exception.getMessage());
+
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
-                .body(exception.getMessage());
+                .body(apiErrorResponse);
     }
 
+    @ExceptionHandler(WorkflowVersionConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleWorkflowVersionConflictException(WorkflowVersionConflictException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_VERSION_CONFLICT", exception.getMessage());
 
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(apiErrorResponse);
+    }
+
+    @ExceptionHandler(CouldNotCompileException.class)
+    public ResponseEntity<ApiErrorResponse> handleCouldNotCompileException(CouldNotCompileException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_COMPILATION_FAILED", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.UNPROCESSABLE_ENTITY)
+                .body(apiErrorResponse);
+    }
+
+    @ExceptionHandler(CouldNotStartWorkflowRunException.class)
+    public ResponseEntity<ApiErrorResponse> handleCouldNotStartWorkflowRunException(CouldNotStartWorkflowRunException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_RUN_COULD_NOT_START", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(apiErrorResponse);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiErrorResponse> handleValidationException(MethodArgumentNotValidException exception) {
+        Map<String, String> fieldErrors = new HashMap<>();
+
+        for (FieldError fieldError : exception.getBindingResult().getFieldErrors()) {
+            fieldErrors.put(fieldError.getField(), fieldError.getDefaultMessage());
+        }
+
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("VALIDATION_FAILED", "The request was invalid", fieldErrors);
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(apiErrorResponse);
+    }
 }

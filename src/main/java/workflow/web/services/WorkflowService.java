@@ -77,7 +77,7 @@ public class WorkflowService {
 
             return convertToWorkflowResponse(storedWorkflowDefinition);
         } else {
-            throw new WorkflowNotFoundException("Workflow definition '" + workflowId + "' does not exist");
+            throw new WorkflowNotFoundException(workflowId);
         }
     }
 
@@ -124,7 +124,7 @@ public class WorkflowService {
         try {
             compiledWorkflowSnapshot = workflowEngine.compileAndStoreWorkflow(workflowDefinition);
         } catch (Exception exception) {
-            throw new CouldNotCompileException(workflowId);
+            throw new CouldNotCompileException(workflowId, exception);
         }
 
         return compiledWorkflowMapper.convertToCompiledWorkflowResponse(compiledWorkflowSnapshot);

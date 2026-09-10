@@ -25,6 +25,7 @@ import type {CompiledWorkflowResponse} from "../types/compiledWorkflowResponse";
 import type {OutputReferenceDestination} from "../types/outputReferenceDestination.ts";
 import OutputReferencePicker from "../components/OutputReferencePicker.tsx";
 import {OutputReferenceCollector} from "../utils/outputReferenceCollector.ts";
+import {getApiError} from "../utils/errorHandling.ts";
 
 const referenceCollector = new OutputReferenceCollector();
 
@@ -700,7 +701,15 @@ function WorkflowPage() {
             );
 
             if (!(response.ok)) {
-                throw new Error(`Could not save workflow (${response.status}).`);
+                const apiError = await getApiError(response);
+
+                if (apiError?.code === "WORKFLOW_VERSION_CONFLICT") {
+                    throw new Error("This workflow has changed since you loaded it. Reload it before saving again.");
+                } else if (apiError?.code === "VALIDATION_FAILED") {
+                    throw new Error("Some of the workflow information is invalid.");
+                } else {
+                    throw new Error(apiError?.message ?? `Could not save workflow (${response.status}).`);
+                }
             }
 
             const savedWorkflow: WorkflowResponse = await response.json();
@@ -762,7 +771,15 @@ function WorkflowPage() {
             );
 
             if (!(response.ok)) {
-                throw new Error(`Could not compile workflow (${response.status}).`);
+                const apiError = await getApiError(response);
+
+                if (apiError?.code === "WORKFLOW_VERSION_CONFLICT") {
+                    throw new Error("This workflow has changed since you loaded it. Reload it before compiling.");
+                } else if (apiError?.code === "WORKFLOW_COMPILATION_FAILED") {
+                    throw new Error("The workflow could not be compiled. Check the task configuration and dependencies.");
+                } else {
+                    throw new Error(apiError?.message ?? `Could not compile workflow (${response.status}).`);
+                }
             }
 
             const compiledWorkflow: CompiledWorkflowResponse = await response.json();
