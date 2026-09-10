@@ -118,6 +118,11 @@ function WorkflowPage() {
     const {workflowId} = useParams();
     const navigate = useNavigate();
     const isNewWorkflow = workflowId === undefined;
+
+    const [taskTypesLoading, setTaskTypesLoading] = useState(true);
+    const [taskTypesError, setTaskTypesError] = useState<string | null>(null);
+    const [taskTypesRefreshNumber, setTaskTypesRefreshNumber] = useState(0);
+
     const [workflowVersion, setWorkflowVersion] = useState<number | null>(null);
     const [loadedWorkflowId, setLoadedWorkflowId] = useState<string | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -209,10 +214,42 @@ function WorkflowPage() {
     }, [needsLeaveWarning, saving]);
 
     useEffect(() => {
-        fetch("/api/task-types")
-            .then((taskTypesResponse) => taskTypesResponse.json())
-            .then((data) => setTaskTypeResponses(data));
-    }, []);
+        const controller = new AbortController();
+
+        async function loadTaskTypes() {
+            setTaskTypesLoading(true);
+            setTaskTypesError(null);
+
+            try {
+                const response = await fetch(
+                    "/api/task-types",
+                    {signal: controller.signal}
+                );
+
+                if (!(response.ok)) {
+                    throw new Error(`Could not load task types (${response.status}).`);
+                }
+
+                const data: TaskTypeResponse[] = await response.json();
+
+                if (!(controller.signal.aborted)) {
+                    setTaskTypeResponses(data);
+                }
+            } catch (error) {
+                if (!(controller.signal.aborted)) {
+                    setTaskTypesError(error instanceof Error ? error.message : "Could not load task types.");
+                }
+            } finally {
+                if (!(controller.signal.aborted)) {
+                    setTaskTypesLoading(false);
+                }
+            }
+        }
+
+        void loadTaskTypes();
+
+        return () => controller.abort();
+    }, [taskTypesRefreshNumber]);
 
     useEffect(() => {
         if (!(workflowId)) {
@@ -229,7 +266,7 @@ function WorkflowPage() {
 
                 const response = await fetch(
                     `/api/workflows/${encodeURIComponent(workflowId)}`,
-                    { signal: controller.signal }
+                    {signal: controller.signal}
                 );
 
                 if (!(response.ok)) {
@@ -292,12 +329,20 @@ function WorkflowPage() {
     }, [workflowId, setNodes, setEdges]);
 
     function handleConnect(connection: Connection) {
+        if (saving) {
+            return;
+        }
+
         setEdges((currentEdges) =>
             addEdge(connection, currentEdges)
         );
     }
 
     function handleAddTask(taskType: TaskTypeDto, position: XYPosition) {
+        if (saving) {
+            return;
+        }
+
         const task: TaskDefinitionDto = {
             id: crypto.randomUUID(),
             type: taskType,
@@ -444,6 +489,7 @@ function WorkflowPage() {
         setConditionOperator("equals");
         setConditionRightText("");
         setConditionError(null);
+        setConditionDraftChanged(false);
     }
 
     function handleApplyConfig() {
@@ -871,9 +917,29 @@ function WorkflowPage() {
             {compileError ? <p role="alert">{compileError}</p> : null}
 
             <div className="workflow-editor">
-                <TaskPalette taskTypes={taskTypes} />
+                {taskTypesLoading ? (
+                    <p>Loading task types...</p>
+                ) : taskTypesError ? (
+                    <div>
+                        <p role="alert">{taskTypesError}</p>
 
-                <div className="workflow-canvas">
+                        <button
+                            type="button"
+                            onClick={() => setTaskTypesRefreshNumber(value => value + 1)}
+                        >
+                            Retry loading task types
+                        </button>
+                    </div>
+                ) : (
+                    <div inert={saving}>
+                        <TaskPalette taskTypes={taskTypes} />
+                    </div>
+                )}
+
+                <div
+                    className="workflow-canvas"
+                    inert={saving}
+                >
                     <ReactFlowProvider>
                         <WorkflowGraph
                             nodes={nodes}

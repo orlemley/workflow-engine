@@ -24,7 +24,7 @@ function WorkflowTaskNodeView({data, selected}: NodeProps<WorkflowTaskNode>) {
                 title={`${taskDefinition.type.name}v${taskDefinition.type.version}`}
                 className="task-node-label"
             >
-                `${taskDefinition.type.name}v${taskDefinition.type.version}`
+                {`${taskDefinition.type.name}v${taskDefinition.type.version}`}
             </div>
 
             <Handle

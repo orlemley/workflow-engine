@@ -13,23 +13,41 @@ function ResourceList<T>({url, getId, renderButton, onSelect,}: ResourceListProp
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
-        fetch(url)
-            .then((response) => {
-                if (!response.ok) {
-                    throw new Error("Could not load items");
+        const controller = new AbortController();
+
+        async function loadItems() {
+            setLoading(true);
+            setError(null);
+
+            try {
+                const response = await fetch(
+                    url,
+                    {signal: controller.signal}
+                );
+
+                if (!(response.ok)) {
+                    throw new Error(`Could not load items (${response.status}).`);
                 }
 
-                return response.json();
-            })
-            .then((data: T[]) => {
-                setItems(data);
-            })
-            .catch((error) => {
-                setError(error.message);
-            })
-            .finally(() => {
-                setLoading(false);
-            });
+                const data: T[] = await response.json();
+
+                if (!(controller.signal.aborted)) {
+                    setItems(data);
+                }
+            } catch (error) {
+                if (!(controller.signal.aborted)) {
+                    setError(error instanceof Error ? error.message : "Could not load items.");
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        void loadItems();
+
+        return () => controller.abort();
     }, [url]);
 
     if (loading) {

@@ -137,7 +137,7 @@ function WorkflowRunPage() {
     async function handleCancelRun() {
         if (
             !(workflowRun)
-            || !(workflowRunId)
+            || workflowRun.workflowRunId !== workflowRunId
             || !(isActiveRun(workflowRun.workflowRunStatus))
             || cancelling
         ) {
@@ -185,7 +185,7 @@ function WorkflowRunPage() {
         return <p>No workflow run ID was provided.</p>;
     }
 
-    if (!(workflowRun)) {
+    if (!(workflowRun) || workflowRun.workflowRunId !== workflowRunId) {
         return (
             <div>
                 <h1>Workflow Run</h1>
@@ -241,7 +241,7 @@ function WorkflowRunPage() {
 
             {graphError ? (
                 <p role="alert">{graphError}</p>
-            ) : compiledWorkflow ? (
+            ) : (compiledWorkflow && compiledWorkflow.compiledWorkflowId === workflowRun.compiledWorkflowId) ? (
                 <WorkflowExecutionGraph
                     key={compiledWorkflow.compiledWorkflowId}
                     compiledTaskSummaries={compiledWorkflow.tasks}

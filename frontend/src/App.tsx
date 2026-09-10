@@ -6,6 +6,7 @@ import WorkflowsPage from "./pages/WorkflowsPage.tsx";
 import WorkflowPage from "./pages/WorkflowPage.tsx";
 import CompiledWorkflowPage from "./pages/CompiledWorkflowPage.tsx";
 import WorkflowRunPage from "./pages/WorkflowRunPage.tsx";
+import WorkflowPageRoute from "./pages/WorkflowPageRoute.tsx";
 
 function HomePage() {
     return (
@@ -67,12 +68,12 @@ function App() {
 
                     <Route
                         path="/workflows/:workflowId"
-                        element={<WorkflowPage key="existing" />}
+                        element={<WorkflowPageRoute />}
                     />
 
                     <Route
                         path="/compiled-workflows"
-                        element={<CompiledWorkflowsPage />}
+                        element={<WorkflowPageRoute />}
                     />
 
                     <Route
