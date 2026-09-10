@@ -22,6 +22,59 @@ import type {UpdateWorkflowRequest} from "../types/updateWorkflowRequest";
 import type {TaskLayoutPosition} from "../types/taskLayoutPosition";
 import type {CreateWorkflowRequest} from "../types/createWorkflowRequest";
 import type {CompiledWorkflowResponse} from "../types/compiledWorkflowResponse";
+import type {OutputReferenceDestination} from "../types/outputReferenceDestination.ts";
+import OutputReferencePicker from "../components/OutputReferencePicker.tsx";
+import {OutputReferenceCollector} from "../utils/outputReferenceCollector.ts";
+
+const referenceCollector = new OutputReferenceCollector();
+
+function createInferredEdges(nodes: WorkflowTaskNode[], explicitEdges: Edge[]): Edge[] {
+    const taskIds = new Set(nodes.map((node) => node.id));
+    const explicitDependencies = new Set(explicitEdges.map((edge) => JSON.stringify([edge.source, edge.target])));
+    const inferredEdges = new Map<string, Edge>();
+
+    for (const node of nodes) {
+        const task = node.data.taskDefinition;
+
+        const outputReferences = referenceCollector.collect([task.config, task.condition?.left, task.condition?.right,]);
+
+        for (const outputReference of outputReferences) {
+            const referencedTaskId = outputReference.taskId;
+            const currentTaskId = node.id;
+
+            if (!(taskIds.has(referencedTaskId)) || referencedTaskId === currentTaskId) {
+                continue;
+            }
+
+            const key = JSON.stringify([referencedTaskId, currentTaskId]);
+
+            // I am going to make inferred ones look different from explicit ones, so this is important in order to not render a dependency as both explicit and inferred
+            if (explicitDependencies.has(key)) {
+                continue;
+            }
+
+            inferredEdges.set(
+                key,
+                {
+                    id: `inferred:${key}`,
+                    source: referencedTaskId,
+                    target: currentTaskId,
+                    style: {
+                        strokeDasharray: "6 4"
+                    },
+                    selectable: false,
+                    deletable: false,
+                    reconnectable: false,
+                    data: {
+                        inferred: true
+                    }
+                }
+            );
+        }
+    }
+
+    return Array.from(inferredEdges.values());
+}
 
 function getWorkflowSnapshot(name: string, nodes: WorkflowTaskNode[], edges: Edge[]): string {
     return JSON.stringify(
@@ -77,6 +130,9 @@ function WorkflowPage() {
     const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowTaskNode>([]);
     const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
+    const inferredEdges = createInferredEdges(nodes, edges);
+    const displayEdges = [...edges, ...inferredEdges];
+
     const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
     const selectedNode = nodes.find((node) => node.id === selectedTaskId);
     const selectedTask = selectedNode ? selectedNode.data.taskDefinition : null;
@@ -128,6 +184,12 @@ function WorkflowPage() {
     );
 
     const configFields = selectedTaskTypeResponse?.inputSchema.fields ?? {};
+
+    const [outputReferenceDestination, setOutputReferenceDestination] = useState<OutputReferenceDestination | null>(null);
+
+    const configTextareaRef = useRef<HTMLTextAreaElement>(null);
+    const configSelection = useRef({start: 0, end: 0});
+    const [configReferenceMode, setConfigReferenceMode] = useState<"jsonValue" | "insideString">("jsonValue");
 
     // Adds event listener if it's not safe to leave
     // Cleanup removes it at every update and then doesn't set another one if it's not needed
@@ -288,6 +350,8 @@ function WorkflowPage() {
 
         setConfigDraftChanged(false);
         setConditionDraftChanged(false);
+
+        setOutputReferenceDestination(null)
     }
 
     // This looks strange but I looked it up and React Flow nodes are supposed to be in an array and not a map, so I have to go through every node
@@ -665,6 +729,53 @@ function WorkflowPage() {
         }
     }
 
+    function insertConditionReference(destination: "conditionLeft" | "conditionRight", reference: string) {
+        const jsonValue = JSON.stringify(reference);
+
+        if (destination === "conditionLeft") {
+            setConditionLeftText(jsonValue);
+        } else if (destination === "conditionRight") {
+            setConditionRightText(jsonValue);
+        }
+
+        setConditionDraftChanged(true);
+        setConditionError(null);
+        setOutputReferenceDestination(null);
+    }
+
+    function insertConfigReference(reference: string) {
+        const insertion = configReferenceMode === "jsonValue" ? JSON.stringify(reference) : reference;
+
+        const {start, end} = configSelection.current;
+
+        setConfigText((text) =>
+            text.slice(0, start) + insertion + text.slice(end)
+        );
+
+        setConfigDraftChanged(true);
+        setConfigError(null);
+        setOutputReferenceDestination(null);
+
+        requestAnimationFrame(() => {
+            const textarea = configTextareaRef.current;
+            const cursorPosition = start + insertion.length;
+
+            textarea?.focus();
+            textarea?.setSelectionRange(cursorPosition, cursorPosition);
+        });
+    }
+
+    function openConfigReferencePicker() {
+        const textarea = configTextareaRef.current;
+
+        configSelection.current = {
+            start: textarea?.selectionStart ?? configText.length,
+            end: textarea?.selectionEnd ?? configText.length,
+        };
+
+        setOutputReferenceDestination("config");
+    }
+
     // Useful so that I don't have to think about JSX when catching errors
     // I tried to use a similar pattern with other things to display
     // A goal is to separate state from display in the code
@@ -766,7 +877,7 @@ function WorkflowPage() {
                     <ReactFlowProvider>
                         <WorkflowGraph
                             nodes={nodes}
-                            edges={edges}
+                            edges={displayEdges}
                             onNodesChange={onNodesChange}
                             onEdgesChange={onEdgesChange}
                             onConnect={handleConnect}
@@ -801,7 +912,7 @@ function WorkflowPage() {
                                 </div>
                             )}
 
-                            <fieldset>
+                            <fieldset disabled={saving}>
                                 <legend>Configuration</legend>
 
                                 <p>Input fields from the task schema:</p>
@@ -818,9 +929,45 @@ function WorkflowPage() {
 
                                 <label inert={saving}>
                                     Configuration JSON
+
+                                    <button
+                                        type="button"
+                                        disabled={saving}
+                                        onClick={openConfigReferencePicker}
+                                    >
+                                        Insert output reference…
+                                    </button>
+
+                                    {(selectedTask && outputReferenceDestination === "config") && (
+                                        <div>
+                                            <label>
+                                                Insert as
+                                                <select
+                                                    value={configReferenceMode}
+                                                    onChange={(event) => (
+                                                        setConfigReferenceMode(event.target.value === "insideString" ? "insideString" : "jsonValue")
+                                                    )}
+                                                >
+                                                    <option value="jsonValue">JSON value</option>
+                                                    <option value="insideString">Inside a string</option>
+                                                </select>
+                                            </label>
+
+                                            <OutputReferencePicker
+                                                key={`${selectedTask.id}:config`}
+                                                currentTaskId={selectedTask.id}
+                                                tasks={nodes.map((node) => node.data.taskDefinition)}
+                                                taskTypeResponses={taskTypeResponses}
+                                                onInsert={insertConfigReference}
+                                                onCancel={() => setOutputReferenceDestination(null)}
+                                            />
+                                        </div>
+                                    )}
+
                                     <textarea
                                         rows={12}
                                         value={configText}
+                                        ref={configTextareaRef}
                                         onChange={(event) => {
                                             setConfigText(event.target.value);
                                             setConfigError(null);
@@ -888,7 +1035,7 @@ function WorkflowPage() {
                                 </label>
                             </fieldset>
 
-                            <fieldset>
+                            <fieldset disabled={saving}>
                                 <legend>Condition</legend>
 
                                 <p>{selectedTask.condition ? "This task has an applied condition." : "This task has no condition."}</p>
@@ -904,6 +1051,25 @@ function WorkflowPage() {
                                         }}
                                     />
                                 </label>
+
+                                <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => setOutputReferenceDestination("conditionLeft")}
+                                >
+                                    Use output reference
+                                </button>
+
+                                {(selectedTask && outputReferenceDestination === "conditionLeft") && (
+                                    <OutputReferencePicker
+                                        key={`${selectedTask.id}:conditionLeft`}
+                                        currentTaskId={selectedTask.id}
+                                        tasks={nodes.map((node) => node.data.taskDefinition)}
+                                        taskTypeResponses={taskTypeResponses}
+                                        onInsert={(reference) => insertConditionReference("conditionLeft", reference)}
+                                        onCancel={() => setOutputReferenceDestination(null)}
+                                    />
+                                )}
 
                                 <label inert={saving}>
                                     Operator
@@ -934,6 +1100,25 @@ function WorkflowPage() {
                                         }}
                                     />
                                 </label>
+
+                                <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={() => setOutputReferenceDestination("conditionRight")}
+                                >
+                                    Use output reference
+                                </button>
+
+                                {(selectedTask && outputReferenceDestination === "conditionRight") && (
+                                    <OutputReferencePicker
+                                        key={`${selectedTask.id}:conditionRight`}
+                                        currentTaskId={selectedTask.id}
+                                        tasks={nodes.map((node) => node.data.taskDefinition)}
+                                        taskTypeResponses={taskTypeResponses}
+                                        onInsert={(reference) => insertConditionReference("conditionRight", reference)}
+                                        onCancel={() => setOutputReferenceDestination(null)}
+                                    />
+                                )}
 
                                 <p>Apply changes before selecting another task.</p>
 

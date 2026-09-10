@@ -1,0 +1,1 @@
+export type OutputReferenceDestination = "config" | "conditionLeft" | "conditionRight";
