@@ -1,6 +1,7 @@
 import {useState} from "react";
 import type {TaskDefinitionDto} from "../types/taskDefinitionDto";
 import type {TaskTypeResponse} from "../types/taskTypeResponse";
+import {validFormatIdentifier} from "../utils/identifiers.ts";
 
 type OutputReferencePickerProps = {
     currentTaskId: string;
@@ -31,11 +32,7 @@ export default function OutputReferencePicker({currentTaskId, tasks, taskTypeRes
 
     const outputs = Object.entries(sourceTaskTypeResponse?.outputSchema.fields ?? {});
 
-    const validFormatIdentifier = /^[A-Za-z0-9_-]+$/;
-
-    const selectedOutput = outputs.find(
-        ([name]) => name === outputName
-    );
+    const selectedOutput = outputs.find(([name]) => name === outputName);
 
     const canInsert = Boolean(
         sourceTask

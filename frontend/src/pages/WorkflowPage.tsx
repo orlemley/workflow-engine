@@ -3,7 +3,7 @@ import TaskPalette from "../components/TaskPalette.tsx";
 import {
     addEdge,
     type Connection,
-    type Edge,
+    type Edge, type NodeChange,
     ReactFlowProvider,
     useEdgesState,
     useNodesState,
@@ -26,6 +26,7 @@ import type {OutputReferenceDestination} from "../types/outputReferenceDestinati
 import OutputReferencePicker from "../components/OutputReferencePicker.tsx";
 import {OutputReferenceCollector} from "../utils/outputReferenceCollector.ts";
 import {getApiError} from "../utils/errorHandling.ts";
+import {validFormatIdentifier} from "../utils/identifiers.ts";
 
 const referenceCollector = new OutputReferenceCollector();
 
@@ -101,6 +102,25 @@ function getWorkflowSnapshot(name: string, nodes: WorkflowTaskNode[], edges: Edg
     );
 }
 
+function createTaskId(taskType: TaskTypeDto, nodes: WorkflowTaskNode[]): string {
+    const baseName = taskType.name
+        .replace(/\./g, "_")
+        .replace(/[^a-zA-Z0-9_]/g, "_")
+        .toLowerCase();
+
+    const existingTaskIds = new Set(nodes.map((node) => node.id));
+
+    let number = 1;
+    let taskId = `${baseName}_${number}`;
+
+    while (existingTaskIds.has(taskId)) {
+        number++;
+        taskId = `${baseName}_${number}`;
+    }
+
+    return taskId;
+}
+
 function parseConditionValue(text: string): string | number | boolean {
     const value: unknown = JSON.parse(text);
 
@@ -142,6 +162,9 @@ function WorkflowPage() {
     const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
     const selectedNode = nodes.find((node) => node.id === selectedTaskId);
     const selectedTask = selectedNode ? selectedNode.data.taskDefinition : null;
+
+    const [taskIdText, setTaskIdText] = useState("");
+    const [taskIdError, setTaskIdError] = useState<string | null>(null);
 
     // Config text that is currently on screen
     // It's different from the actual saved text in the taskDefinition
@@ -345,7 +368,7 @@ function WorkflowPage() {
         }
 
         const task: TaskDefinitionDto = {
-            id: crypto.randomUUID(),
+            id: createTaskId(taskType, nodes),
             type: taskType,
             config: {},
             retryPolicy: null,
@@ -379,11 +402,25 @@ function WorkflowPage() {
         selectTask(taskId);
     }
 
+    /* handleNodesChange does not handle selection changes, so their effects on nodes must be handled in onSelectTask */
     function selectTask(taskId: string | null) {
         const node = nodes.find((node) => node.id === taskId);
         const task: TaskDefinitionDto | null = node?.data.taskDefinition ?? null;
 
         setSelectedTaskId(taskId);
+
+        setTaskIdText(task?.id ?? "");
+        setTaskIdError(null);
+
+        setNodes((currentNodes) => currentNodes.map(
+            (node) => (
+                {
+                    ...node,
+                    selected: node.id === taskId,
+                }
+            )
+        ));
+
         setConfigText(JSON.stringify(task?.config ?? {}, null, 2));
         setConfigError(null);
 
@@ -398,6 +435,113 @@ function WorkflowPage() {
         setConditionDraftChanged(false);
 
         setOutputReferenceDestination(null)
+    }
+
+    function handleApplyTaskId() {
+        if (!(selectedTaskId)) {
+            return;
+        }
+
+        if (hasUnappliedChanges) {
+            setTaskIdError("Apply or discard your task edits before changing the task ID.");
+
+            return;
+        }
+
+        const oldTaskId = selectedTaskId;
+        const newTaskId = taskIdText.trim();
+
+        if (!(newTaskId)) {
+            setTaskIdError("Task ID cannot be blank.");
+
+            return;
+        }
+
+        if (!(validFormatIdentifier.test(newTaskId))) {
+            setTaskIdError("Task ID can only contain letters, numbers, underscores, and hyphens.");
+
+            return;
+        }
+
+        if (newTaskId === oldTaskId) {
+            setTaskIdError(null);
+
+            return;
+        }
+
+        const duplicateTaskIdExists = nodes.some((node) => node.id === newTaskId);
+
+        if (duplicateTaskIdExists) {
+            setTaskIdError(`A task with ID "${newTaskId}" already exists.`);
+
+            return;
+        }
+
+        // Output references should always be strings, so if any output reference exists it will be transformed and all strings will be visited recursively
+        // Everything else is just returned how it already was, and strings only have the output reference pattern replaced
+        setNodes((currentNodes) => currentNodes.map(
+            (node) => {
+                const taskDefinition = node.data.taskDefinition;
+
+                const renamedTaskDefinition: TaskDefinitionDto = {
+                    ...taskDefinition,
+                    id: node.id === oldTaskId ? newTaskId : taskDefinition.id,
+                    config: renameTaskReferences(taskDefinition.config, oldTaskId, newTaskId) as TaskDefinitionDto["config"],
+                    condition: taskDefinition.condition ? {
+                        ...taskDefinition.condition,
+                        left: renameTaskReferences(taskDefinition.condition.left, oldTaskId, newTaskId) as TaskConditionDto["left"],
+                        right: renameTaskReferences(taskDefinition.condition.right, oldTaskId, newTaskId) as TaskConditionDto["right"]
+                    } : null
+                };
+
+                return {
+                    ...node,
+                    id: node.id === oldTaskId ? newTaskId : node.id,
+                    data: {
+                        ...node.data,
+                        taskDefinition: renamedTaskDefinition
+                    }
+                };
+            }
+        ));
+
+        setEdges((currentEdges) => currentEdges.map(
+            (edge) => (
+                {
+                    ...edge,
+                    source: edge.source === oldTaskId ? newTaskId : edge.source,
+                    target: edge.target === oldTaskId ? newTaskId : edge.target,
+                }
+            )
+        ));
+
+        setSelectedTaskId(newTaskId);
+        setTaskIdText(newTaskId);
+        setTaskIdError(null);
+    }
+
+    function renameTaskReferences(value: unknown, oldTaskId: string, newTaskId: string): unknown {
+        if (typeof value === "string") {
+            const escapedOldTaskId = oldTaskId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+            const pattern = new RegExp(`(\\{\\{\\s*)${escapedOldTaskId}(\\.([A-Za-z0-9_-]+)\\s*\\}\\})`, "g");
+
+            return value.replace(pattern, `$1${newTaskId}$2`);
+        }
+
+        if (Array.isArray(value)) {
+            return value.map((element) => renameTaskReferences(element, oldTaskId, newTaskId));
+        }
+
+        if (value !== null && typeof value === "object") {
+            return Object.fromEntries(
+                Object.entries(value).map(
+                    ([key, nestedValue]) => [key, renameTaskReferences(nestedValue, oldTaskId, newTaskId)]
+                )
+            );
+        }
+
+        return value;
     }
 
     // This looks strange but I looked it up and React Flow nodes are supposed to be in an array and not a map, so I have to go through every node
@@ -580,6 +724,15 @@ function WorkflowPage() {
         ));
 
         handleSelectTask(null);
+    }
+
+    /* handleNodesChange does not handle selection changes, so their effects on nodes must be handled in onSelectTask */
+    function handleNodesChange(changes: NodeChange<WorkflowTaskNode>[]) {
+        const changesWithoutSelection = changes.filter(
+            (change) => change.type !== "select"
+        );
+
+        onNodesChange(changesWithoutSelection);
     }
 
     function handleNodesDelete(deletedNodes: WorkflowTaskNode[]) {
@@ -958,10 +1111,11 @@ function WorkflowPage() {
                     inert={saving}
                 >
                     <ReactFlowProvider>
+                        {/* handleNodesChange does not handle selection changes, so their effects on nodes must be handled in onSelectTask */}
                         <WorkflowGraph
                             nodes={nodes}
                             edges={displayEdges}
-                            onNodesChange={onNodesChange}
+                            onNodesChange={handleNodesChange}
                             onEdgesChange={onEdgesChange}
                             onConnect={handleConnect}
                             onAddTask={handleAddTask}
@@ -977,7 +1131,29 @@ function WorkflowPage() {
 
                     {selectedTask ? (
                         <div>
-                            <p>ID: {selectedTask.id}</p>
+                            <label>
+                                ID:
+                                <input
+                                    type="text"
+                                    value={taskIdText}
+                                    onChange={(event) => {
+                                        setTaskIdText(event.target.value);
+                                        setTaskIdError(null);
+                                    }}
+                                    disabled={saving}
+                                />
+                            </label>
+
+                            <button
+                                type="button"
+                                onClick={handleApplyTaskId}
+                                disabled={saving || taskIdText === selectedTask.id}
+                            >
+                                Change ID
+                            </button>
+
+                            {taskIdError ? <p>{taskIdError}</p> : null}
+
                             <p>Type: {selectedTask.type.name}</p>
                             <p>Version: {selectedTask.type.version}</p>
 

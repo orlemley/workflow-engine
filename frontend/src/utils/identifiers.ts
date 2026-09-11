@@ -1,0 +1,1 @@
+export const validFormatIdentifier = /^[A-Za-z0-9_-]+$/;
