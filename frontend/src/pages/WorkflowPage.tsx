@@ -1058,7 +1058,7 @@ function WorkflowPage() {
 
                         <div className="workflow-page-actions-buttons">
                             <button
-                                className="action-button"
+                                className="workflow-action-button"
                                 type="button"
                                 onClick={handleSaveWorkflow}
                                 disabled={saving || hasUnappliedChanges || (!(isNewWorkflow) && workflowVersion === null)}
@@ -1067,7 +1067,7 @@ function WorkflowPage() {
                             </button>
 
                             <button
-                                className="action-button"
+                                className="workflow-action-button"
                                 type="button"
                                 onClick={handleCompileWorkflow}
                                 /* I might change the other buttons to disabled instead of inert

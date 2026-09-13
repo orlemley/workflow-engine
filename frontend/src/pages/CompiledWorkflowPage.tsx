@@ -120,38 +120,45 @@ function CompiledWorkflowPage() {
     }
 
     return (
-        <div>
-            <h1>Compiled Workflow</h1>
-            <p>ID: {compiledWorkflow.compiledWorkflowId}</p>
+        <div className="compiled-workflow-page">
+            <div className="compiled-workflow-page-header">
+                <div className="compiled-workflow-info">
+                    <h1>
+                        Source workflow:{" "}
+                        <Link to={`/workflows/${encodeURIComponent(compiledWorkflow.workflowId)}`}>
+                            {compiledWorkflow.workflowName ?? compiledWorkflow.workflowId}
+                        </Link>
+                    </h1>
 
-            <p>
-                Source workflow:{" "}
-                <Link
-                    to={`/workflows/${encodeURIComponent(compiledWorkflow.workflowId)}`}
-                >
-                    {compiledWorkflow.workflowName ?? compiledWorkflow.workflowId}
-                </Link>
-            </p>
+                    <p className="compiled-workflow-subtitle">Compiled Workflow</p>
+                    <p className="compiled-workflow-id">ID: {compiledWorkflow.compiledWorkflowId}</p>
 
-            <p>Tasks: {compiledWorkflow.tasks.length}</p>
+                    <p>Tasks: {compiledWorkflow.tasks.length}</p>
+                </div>
 
-            <button
-                type="button"
-                onClick={handleRunWorkflow}
-                disabled={startingRun}
-            >
-                {startingRun ? "Starting..." : "Run"}
-            </button>
+                <div className="compiled-workflow-page-actions">
+                    <button
+                        className="compiled-workflow-action-button"
+                        type="button"
+                        onClick={handleRunWorkflow}
+                        disabled={startingRun}
+                    >
+                        {startingRun ? "Starting..." : "Run"}
+                    </button>
 
-            {runError ? <p role="alert">{runError}</p>: null}
+                    {runError ? <p role="alert">{runError}</p>: null}
+                </div>
+            </div>
 
-            <WorkflowExecutionGraph
-                key={compiledWorkflow.compiledWorkflowId}
-                compiledTaskSummaries={compiledWorkflow.tasks}
-                dependencies={compiledWorkflow.dependencies}
-                selectedTaskId={selectedTaskId}
-                onSelectTask={setSelectedTaskId}
-            />
+            <div className="compiled-workflow-graph">
+                <WorkflowExecutionGraph
+                    key={compiledWorkflow.compiledWorkflowId}
+                    compiledTaskSummaries={compiledWorkflow.tasks}
+                    dependencies={compiledWorkflow.dependencies}
+                    selectedTaskId={selectedTaskId}
+                    onSelectTask={setSelectedTaskId}
+                />
+            </div>
         </div>
 
 
