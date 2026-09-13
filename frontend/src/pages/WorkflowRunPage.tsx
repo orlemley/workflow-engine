@@ -26,6 +26,8 @@ function WorkflowRunPage() {
 
     const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
+    const [taskDetailsCollapsed, setTaskDetailsCollapsed] = useState(false);
+
     const [cancellationReason, setCancellationReason] = useState("");
     const [cancelling, setCancelling] = useState(false);
     const [cancelError, setCancelError] = useState<string | null>(null);
@@ -196,91 +198,131 @@ function WorkflowRunPage() {
     }
 
     return (
-        <div>
-            <h1>Workflow Run</h1>
+        <div className="workflow-run-page">
+            <div className="workflow-run-page-main">
+                <div className="workflow-run-page-header">
+                    <div className="workflow-run-info">
+                        <div className="workflow-run-title">
+                            <div className="workflow-run-title-row">
+                                <h1>Workflow Run</h1>
 
-            <p>ID: {workflowRun.workflowRunId}</p>
-            <p>Status: {workflowRun.workflowRunStatus}</p>
-            <p>Created: {workflowRun.creationTime}</p>
-            <p>Started: {workflowRun.startTime ?? "Not started"}</p>
-            <p>Completed: {workflowRun.completionTime ?? "Not completed"}</p>
+                                <span className={`workflow-run-status ${workflowRun.workflowRunStatus.toLowerCase()}`}>
+                                    {workflowRun.workflowRunStatus}
+                                </span>
+                            </div>
 
-            <Link
-                to={`/compiled-workflows/${encodeURIComponent(workflowRun.compiledWorkflowId)}`}
-            >
-                Open compiled workflow
-            </Link>
+                            <p className="workflow-run-id">{workflowRun.workflowRunId}</p>
+                        </div>
 
-            {runError ? <p role="alert">{runError} Displaying the last received state.</p> : null}
+                        <div className="workflow-run-metadata">
+                            <div>
+                                <span className="workflow-run-metadata-label">Created</span>
+                                <span>{workflowRun.creationTime}</span>
+                            </div>
 
-            {isActiveRun(workflowRun.workflowRunStatus) && (
-                <fieldset disabled={cancelling}>
-                    <legend>Cancel run</legend>
+                            <div>
+                                <span className="workflow-run-metadata-label">Started</span>
+                                <span>{workflowRun.startTime ?? "Not started"}</span>
+                            </div>
 
-                    <label>
-                        Reason (optional)
-                        <input
-                            type="text"
-                            value={cancellationReason}
-                            onChange={(event) => setCancellationReason(event.target.value)
-                        }
+                            <div>
+                                <span className="workflow-run-metadata-label">Completed</span>
+                                <span>{workflowRun.completionTime ?? "Not completed"}</span>
+                            </div>
+                        </div>
+
+                        <Link
+                            to={`/compiled-workflows/${encodeURIComponent(workflowRun.compiledWorkflowId)}`}
+                        >
+                            Open compiled workflow
+                        </Link>
+
+                        {runError ? <p role="alert">{runError} Displaying the last received state.</p> : null}
+                    </div>
+
+                    <div className="workflow-run-page-actions">
+                        {isActiveRun(workflowRun.workflowRunStatus) && (
+                            <fieldset disabled={cancelling}>
+                                <legend>Cancel run</legend>
+
+                                <label>
+                                    Reason (optional)
+                                    <input
+                                        type="text"
+                                        value={cancellationReason}
+                                        onChange={(event) => setCancellationReason(event.target.value)
+                                    }
+                                    />
+                                </label>
+
+                                <button type="button" onClick={handleCancelRun}>
+                                    {/* Wrote "Cancel run" instead of "Cancel" because I really don't want it to look like it cancels the menu or anything like that */}
+                                    {cancelling ? "Cancelling..." : "Cancel run"}
+                                </button>
+                            </fieldset>
+                        )}
+
+                        {cancelError ? <p role="alert">{cancelError}</p> : null}
+                        {cancelMessage ? <p role="status">{cancelMessage}</p> : null}
+
+                        {workflowRun.cancellationReason ? <p>Cancellation reason: {workflowRun.cancellationReason}</p> : null}
+                    </div>
+                </div>
+
+                <div className="workflow-run-graph">
+                    {graphError ? (
+                        <p role="alert">{graphError}</p>
+                    ) : (compiledWorkflow && compiledWorkflow.compiledWorkflowId === workflowRun.compiledWorkflowId) ? (
+                        <WorkflowExecutionGraph
+                            key={compiledWorkflow.compiledWorkflowId}
+                            compiledTaskSummaries={compiledWorkflow.tasks}
+                            dependencies={compiledWorkflow.dependencies}
+                            taskRuns={workflowRun.tasks}
+                            selectedTaskId={selectedTaskId}
+                            onSelectTask={setSelectedTaskId}
                         />
-                    </label>
+                    ) : (
+                        <p>Loading graph structure...</p>
+                    )}
+                </div>
+            </div>
 
-                    <button type="button" onClick={handleCancelRun}>
-                        {/* Wrote "Cancel run" instead of "Cancel" because I really don't want it to look like it cancels the menu or anything like that */}
-                        {cancelling ? "Cancelling..." : "Cancel run"}
+            <aside className={`task-run-details ${taskDetailsCollapsed ? "collapsed" : ""}`}>
+                <div className="task-run-details-header">
+                    {!(taskDetailsCollapsed) ? <h2>Task Details</h2> : null}
+
+                    <button onClick={() => setTaskDetailsCollapsed(!taskDetailsCollapsed)}>
+                        {taskDetailsCollapsed ? "<" : ">"}
                     </button>
-                </fieldset>
-            )}
+                </div>
+                {!(taskDetailsCollapsed) && (
+                    <div className="task-run-details-content">
+                        {selectedTask ? (
+                            <div>
+                                <p>ID: {selectedTask.taskId}</p>
+                                <p>Status: {selectedTask.taskRunStatus}</p>
+                                <p>Started: {selectedTask.startTime ?? "Not started"}</p>
+                                <p>Completed: {selectedTask.completionTime ?? "Not completed"}</p>
 
-            {cancelError ? <p role="alert">{cancelError}</p> : null}
-            {cancelMessage ? <p role="status">{cancelMessage}</p> : null}
-
-            {workflowRun.cancellationReason ? <p>Cancellation reason: {workflowRun.cancellationReason}</p> : null}
-
-            {graphError ? (
-                <p role="alert">{graphError}</p>
-            ) : (compiledWorkflow && compiledWorkflow.compiledWorkflowId === workflowRun.compiledWorkflowId) ? (
-                <WorkflowExecutionGraph
-                    key={compiledWorkflow.compiledWorkflowId}
-                    compiledTaskSummaries={compiledWorkflow.tasks}
-                    dependencies={compiledWorkflow.dependencies}
-                    taskRuns={workflowRun.tasks}
-                    selectedTaskId={selectedTaskId}
-                    onSelectTask={setSelectedTaskId}
-                />
-            ) : (
-                <p>Loading graph structure...</p>
-            )}
-
-            <aside>
-                <h2>Task Details</h2>
-
-                {selectedTask ? (
-                    <div>
-                        <p>ID: {selectedTask.taskId}</p>
-                        <p>Status: {selectedTask.taskRunStatus}</p>
-                        <p>Started: {selectedTask.startTime ?? "Not started"}</p>
-                        <p>Completed: {selectedTask.completionTime ?? "Not completed"}</p>
-
-                        <h3>Output</h3>
-                        <pre style={{overflowX: "auto"}}>
-                            {JSON.stringify(selectedTask.output, null, 2)}
-                        </pre>
-
-                        {selectedTask.taskFailure && (
-                            <>
-                                <h3>Failure</h3>
-                                <p>{selectedTask.taskFailure.message}</p>
+                                <h3>Output</h3>
                                 <pre style={{overflowX: "auto"}}>
-                                    {JSON.stringify(selectedTask.taskFailure, null, 2)}
+                                    {JSON.stringify(selectedTask.output, null, 2)}
                                 </pre>
-                            </>
+
+                                {selectedTask.taskFailure && (
+                                    <>
+                                        <h3>Failure</h3>
+                                        <p>{selectedTask.taskFailure.message}</p>
+                                        <pre style={{overflowX: "auto"}}>
+                                            {JSON.stringify(selectedTask.taskFailure, null, 2)}
+                                        </pre>
+                                    </>
+                                )}
+                            </div>
+                        ) : (
+                            <p>Select a task to inspect its execution.</p>
                         )}
                     </div>
-                ) : (
-                    <p>Select a task to inspect its execution.</p>
                 )}
             </aside>
         </div>
