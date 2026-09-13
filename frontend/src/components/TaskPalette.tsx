@@ -15,24 +15,26 @@ function TaskPalette({ taskTypes }: TaskPaletteProps) {
     }
 
     return (
-        <aside>
-            <h2>Tasks</h2>
+        <aside className="task-palette">
+            <h2 className="task-palette-header">Tasks</h2>
 
-            {taskTypes.map(
-                (taskType) => {
-                    const typeString = `${taskType.name}(${taskType.version})`
+            <div className="task-palette-list">
+                {taskTypes.map(
+                    (taskType) => {
+                        const typeString = `${taskType.name}(${taskType.version})`
 
-                    return (
-                        <div
-                            key={typeString}
-                            draggable
-                            onDragStart={(event) => handleDragStart(event, taskType)}
-                        >
-                            {taskType.name}
-                        </div>
-                    )
-                }
-            )}
+                        return (
+                            <div className="task-palette-item"
+                                key={typeString}
+                                draggable
+                                onDragStart={(event) => handleDragStart(event, taskType)}
+                            >
+                                {taskType.name}
+                            </div>
+                        )
+                    }
+                )}
+            </div>
         </aside>
     );
 }

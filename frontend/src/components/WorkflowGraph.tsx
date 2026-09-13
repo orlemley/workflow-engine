@@ -1,6 +1,15 @@
 import {
-    ReactFlow, useReactFlow, type Edge, type OnConnect, type OnEdgesChange, type OnNodesChange, type OnBeforeDelete, type XYPosition,
-    Controls, Background
+    ReactFlow,
+    useReactFlow,
+    type Edge,
+    type OnConnect,
+    type OnEdgesChange,
+    type OnNodesChange,
+    type OnBeforeDelete,
+    type XYPosition,
+    Controls,
+    Background,
+    ConnectionLineType
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type {WorkflowTaskNode} from "../types/workflowTaskNode.ts";
@@ -61,6 +70,7 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
                 onNodesDelete={onNodesDelete}
                 onBeforeDelete={onBeforeDelete}
                 deleteKeyCode={["Backspace", "Delete"]}
+                connectionLineType={ConnectionLineType.Straight}
                 fitView
             >
                 <Background />

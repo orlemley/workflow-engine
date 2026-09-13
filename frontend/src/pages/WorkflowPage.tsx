@@ -61,6 +61,7 @@ function createInferredEdges(nodes: WorkflowTaskNode[], explicitEdges: Edge[]): 
                     id: `inferred:${key}`,
                     source: referencedTaskId,
                     target: currentTaskId,
+                    type: "straight",
                     style: {
                         strokeDasharray: "6 4"
                     },
@@ -186,6 +187,8 @@ function WorkflowPage() {
     const editorReady = isNewWorkflow || loadedWorkflowId === workflowId;
     const hasUnsavedChanges = editorReady && currentSnapshot !== savedSnapshot;
     const needsLeaveWarning = hasUnappliedChanges || hasUnsavedChanges;
+
+    const [taskSettingsCollapsed, setTaskSettingsCollapsed] = useState(false);
 
     const savedCreationPath = useRef<string | null>(null);
 
@@ -322,6 +325,7 @@ function WorkflowPage() {
                                 id: `dependency-${index}`,
                                 source: dependency.from,
                                 target: dependency.to,
+                                type: "straight"
                             }
                         )
                     );
@@ -352,14 +356,27 @@ function WorkflowPage() {
         return () => controller.abort();
     }, [workflowId, setNodes, setEdges]);
 
+    // Small useEffect just to clear the save message when it becomes stale
+    // This could be done by clearing it in all the places where hasUnsavedChanges or hasUnappliedChanges is set to true,
+    // but doing it with this useEffect makes the save message depend directly on those which I think is way better even if its technically sub optimal as far as not having another useEffect goes
+    useEffect(() => {
+        if (hasUnsavedChanges || hasUnappliedChanges) {
+            setSaveMessage(null);
+        }
+    }, [hasUnsavedChanges, hasUnappliedChanges]);
+
     function handleConnect(connection: Connection) {
         if (saving) {
             return;
         }
 
-        setEdges((currentEdges) =>
-            addEdge(connection, currentEdges)
-        );
+        setEdges((currentEdges) => addEdge(
+            {
+                ...connection,
+                type: 'straight'
+            },
+            currentEdges
+        ));
     }
 
     function handleAddTask(taskType: TaskTypeDto, position: XYPosition) {
@@ -1004,35 +1021,7 @@ function WorkflowPage() {
     }
 
     return (
-        <div>
-            <label inert={saving}>
-                Workflow name
-                <input
-                    type="text"
-                    value={workflowName}
-                    maxLength={200}
-                    onChange={(event) => setWorkflowName(event.target.value)}
-                />
-            </label>
-
-            <p>Apply configuration and condition edits before saving.</p>
-
-            <button
-                type="button"
-                onClick={handleSaveWorkflow}
-                disabled={saving || hasUnappliedChanges || (!(isNewWorkflow) && workflowVersion === null)}
-            >
-                {saving ? "Saving..." : "Save"}
-            </button>
-
-            <p>
-                {hasUnappliedChanges ? "Unapplied task edits"
-                    : hasUnsavedChanges ? "Unsaved workflow changes" : "No unsaved changes"}
-            </p>
-
-            {saveError ? <p role="alert">{saveError}</p> : null}
-            {saveMessage ? <p role="status">{saveMessage}</p> : null}
-
+        <div className="workflow-page">
             {blocker.state === "blocked" && (
                 <div role="alertdialog" aria-labelledby="leave-warning">
                     <p id="leave-warning">
@@ -1051,379 +1040,430 @@ function WorkflowPage() {
                 </div>
             )}
 
-            <button
-                type="button"
-                onClick={handleCompileWorkflow}
-                /* I might change the other buttons to disabled instead of inert
-                 but I want to see which one works better first */
-                disabled={
-                    isNewWorkflow ||
-                    workflowVersion === null ||
-                    !editorReady ||
-                    saving ||
-                    compiling ||
-                    hasUnappliedChanges ||
-                    hasUnsavedChanges
-                }
-            >
-                {compiling ? "Compiling..." : "Compile"}
-            </button>
-
-            {lastCompiledWorkflowId && (
-                <p role="status">
-                    Compilation succeeded.{" "}
-                    <Link
-                        to={`/compiled-workflows/${encodeURIComponent(lastCompiledWorkflowId)}`}
-                    >
-                        Open compiled workflow
-                    </Link>
-                </p>
-            )}
-
-            {isNewWorkflow ? <p>Create the workflow before compiling it.</p> : null}
-
-            {(hasUnappliedChanges || hasUnsavedChanges) ? <p>Apply and save your changes before compiling.</p> : null}
-
-            {compileError ? <p role="alert">{compileError}</p> : null}
-
-            <div className="workflow-editor">
-                {taskTypesLoading ? (
-                    <p>Loading task types...</p>
-                ) : taskTypesError ? (
-                    <div>
-                        <p role="alert">{taskTypesError}</p>
-
-                        <button
-                            type="button"
-                            onClick={() => setTaskTypesRefreshNumber(value => value + 1)}
-                        >
-                            Retry loading task types
-                        </button>
-                    </div>
-                ) : (
-                    <div inert={saving}>
-                        <TaskPalette taskTypes={taskTypes} />
-                    </div>
-                )}
-
-                <div
-                    className="workflow-canvas"
-                    inert={saving}
-                >
-                    <ReactFlowProvider>
-                        {/* handleNodesChange does not handle selection changes, so their effects on nodes must be handled in onSelectTask */}
-                        <WorkflowGraph
-                            nodes={nodes}
-                            edges={displayEdges}
-                            onNodesChange={handleNodesChange}
-                            onEdgesChange={onEdgesChange}
-                            onConnect={handleConnect}
-                            onAddTask={handleAddTask}
-                            onSelectTask={handleSelectTask}
-                            onNodesDelete={handleNodesDelete}
-                            onBeforeDelete={handleBeforeDelete}
+            <div className="workflow-page-main">
+                <div className="workflow-page-header">
+                    <div className="workflow-name-input-container">
+                        <input
+                            className="workflow-name-input"
+                            type="text"
+                            value={workflowName}
+                            maxLength={200}
+                            onChange={(event) => setWorkflowName(event.target.value)}
+                            placeholder="Untitled Workflow"
                         />
-                    </ReactFlowProvider>
+                    </div>
+
+                    <div className="workflow-page-actions">
+                        <p>Apply configuration and condition edits before saving.</p>
+
+                        <div className="workflow-page-actions-buttons">
+                            <button
+                                className="action-button"
+                                type="button"
+                                onClick={handleSaveWorkflow}
+                                disabled={saving || hasUnappliedChanges || (!(isNewWorkflow) && workflowVersion === null)}
+                            >
+                                {saving ? "Saving..." : "Save"}
+                            </button>
+
+                            <button
+                                className="action-button"
+                                type="button"
+                                onClick={handleCompileWorkflow}
+                                /* I might change the other buttons to disabled instead of inert
+                                 but I want to see which one works better first */
+                                disabled={
+                                    isNewWorkflow ||
+                                    workflowVersion === null ||
+                                    !editorReady ||
+                                    saving ||
+                                    compiling ||
+                                    hasUnappliedChanges ||
+                                    hasUnsavedChanges
+                                }
+                            >
+                                {compiling ? "Compiling..." : "Compile"}
+                            </button>
+                        </div>
+
+                        <div className="workflow-page-actions-conditional-text">
+                            <p>
+                                {hasUnappliedChanges ? "Unapplied task edits"
+                                    : hasUnsavedChanges ? "Unsaved workflow changes" : "No unsaved changes"}
+                            </p>
+
+                            {saveError ? <p role="alert">{saveError}</p> : null}
+                            {saveMessage ? <p role="status">{saveMessage}</p> : null}
+
+                            {lastCompiledWorkflowId && (
+                                <p role="status">
+                                    Compilation succeeded.{" "}
+                                    <Link
+                                        to={`/compiled-workflows/${encodeURIComponent(lastCompiledWorkflowId)}`}
+                                    >
+                                        Open compiled workflow
+                                    </Link>
+                                </p>
+                            )}
+
+                            {isNewWorkflow ? <p>Create the workflow before compiling it.</p> : null}
+
+                            {(hasUnappliedChanges || hasUnsavedChanges) ? <p>Apply and save your changes before compiling.</p> : null}
+
+                            {compileError ? <p role="alert">{compileError}</p> : null}
+                        </div>
+                    </div>
                 </div>
 
-                <aside>
-                    <h2>Task Settings</h2>
-
-                    {selectedTask ? (
+                <div className="workflow-editor">
+                    {taskTypesLoading ? (
+                        <p>Loading task types...</p>
+                    ) : taskTypesError ? (
                         <div>
-                            <label>
-                                ID:
-                                <input
-                                    type="text"
-                                    value={taskIdText}
-                                    onChange={(event) => {
-                                        setTaskIdText(event.target.value);
-                                        setTaskIdError(null);
-                                    }}
-                                    disabled={saving}
-                                />
-                            </label>
+                            <p role="alert">{taskTypesError}</p>
 
                             <button
                                 type="button"
-                                onClick={handleApplyTaskId}
-                                disabled={saving || taskIdText === selectedTask.id}
+                                onClick={() => setTaskTypesRefreshNumber(value => value + 1)}
                             >
-                                Change ID
+                                Retry loading task types
                             </button>
+                        </div>
+                    ) : (
+                        <div inert={saving}>
+                            <TaskPalette taskTypes={taskTypes} />
+                        </div>
+                    )}
 
-                            {taskIdError ? <p>{taskIdError}</p> : null}
+                    <div
+                        className="workflow-canvas"
+                        inert={saving}
+                    >
+                        <ReactFlowProvider>
+                            {/* handleNodesChange does not handle selection changes, so their effects on nodes must be handled in onSelectTask */}
+                            <WorkflowGraph
+                                nodes={nodes}
+                                edges={displayEdges}
+                                onNodesChange={handleNodesChange}
+                                onEdgesChange={onEdgesChange}
+                                onConnect={handleConnect}
+                                onAddTask={handleAddTask}
+                                onSelectTask={handleSelectTask}
+                                onNodesDelete={handleNodesDelete}
+                                onBeforeDelete={handleBeforeDelete}
+                            />
+                        </ReactFlowProvider>
+                    </div>
+                </div>
+            </div>
 
-                            <p>Type: {selectedTask.type.name}</p>
-                            <p>Version: {selectedTask.type.version}</p>
+            <aside className={`task-settings ${taskSettingsCollapsed ? "collapsed" : ""}`}>
+                <div className="task-settings-header">
+                    {!(taskSettingsCollapsed) ? <h2>Task Settings</h2> : null}
 
-                            {hasUnappliedChanges && (
-                                <div>
-                                    <p>You have unapplied task edits.</p>
+                    <button onClick={() => setTaskSettingsCollapsed(!taskSettingsCollapsed)}>
+                        {taskSettingsCollapsed ? "<" : ">"}
+                    </button>
+                </div>
 
-                                    <button
-                                        type="button"
-                                        onClick={() => selectTask(selectedTaskId)}
-                                        inert={saving}
-                                    >
-                                        Discard unapplied edits
+                {!(taskSettingsCollapsed) && (
+                    <div className="task-settings-content">
+                        {selectedTask ? (
+                            <div>
+                                <label>
+                                    ID:
+                                    <input
+                                        type="text"
+                                        value={taskIdText}
+                                        onChange={(event) => {
+                                            setTaskIdText(event.target.value);
+                                            setTaskIdError(null);
+                                        }}
+                                        disabled={saving}
+                                    />
+                                </label>
+
+                                <button
+                                    type="button"
+                                    onClick={handleApplyTaskId}
+                                    disabled={saving || taskIdText === selectedTask.id}
+                                >
+                                    Change ID
+                                </button>
+
+                                {taskIdError ? <p>{taskIdError}</p> : null}
+
+                                <p>Type: {selectedTask.type.name}</p>
+                                <p>Version: {selectedTask.type.version}</p>
+
+                                {hasUnappliedChanges && (
+                                    <div>
+                                        <p>You have unapplied task edits.</p>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => selectTask(selectedTaskId)}
+                                            inert={saving}
+                                        >
+                                            Discard unapplied edits
+                                        </button>
+                                    </div>
+                                )}
+
+                                <fieldset disabled={saving}>
+                                    <legend>Configuration</legend>
+
+                                    <p>Input fields from the task schema:</p>
+
+                                    <ul>
+                                        {Object.entries(configFields).map(
+                                            ([name, schema]) => (
+                                                <li key={name}>
+                                                    <code>{name}</code>: {schema.type} {schema.nullable ? " (allows null)" : ""}
+                                                </li>
+                                            )
+                                        )}
+                                    </ul>
+
+                                    <label inert={saving}>
+                                        Configuration JSON
+
+                                        <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={openConfigReferencePicker}
+                                        >
+                                            Insert output reference…
+                                        </button>
+
+                                        {(selectedTask && outputReferenceDestination === "config") && (
+                                            <div>
+                                                <label>
+                                                    Insert as
+                                                    <select
+                                                        value={configReferenceMode}
+                                                        onChange={(event) => (
+                                                            setConfigReferenceMode(event.target.value === "insideString" ? "insideString" : "jsonValue")
+                                                        )}
+                                                    >
+                                                        <option value="jsonValue">JSON value</option>
+                                                        <option value="insideString">Inside a string</option>
+                                                    </select>
+                                                </label>
+
+                                                <OutputReferencePicker
+                                                    key={`${selectedTask.id}:config`}
+                                                    currentTaskId={selectedTask.id}
+                                                    tasks={nodes.map((node) => node.data.taskDefinition)}
+                                                    taskTypeResponses={taskTypeResponses}
+                                                    onInsert={insertConfigReference}
+                                                    onCancel={() => setOutputReferenceDestination(null)}
+                                                />
+                                            </div>
+                                        )}
+
+                                        <textarea
+                                            rows={12}
+                                            value={configText}
+                                            ref={configTextareaRef}
+                                            onChange={(event) => {
+                                                setConfigText(event.target.value);
+                                                setConfigError(null);
+                                                setConfigDraftChanged(true);
+                                            }}
+                                        />
+                                    </label>
+
+                                    <p>Apply your changes before selecting another task.</p>
+
+                                    <button type="button" onClick={handleApplyConfig} inert={saving}>
+                                        Apply configuration
                                     </button>
-                                </div>
-                            )}
 
-                            <fieldset disabled={saving}>
-                                <legend>Configuration</legend>
+                                    {configError ? <p role="alert">{configError}</p> : null}
+                                </fieldset>
 
-                                <p>Input fields from the task schema:</p>
+                                <fieldset>
+                                    <legend>Retry Policy</legend>
 
-                                <ul>
-                                    {Object.entries(configFields).map(
-                                        ([name, schema]) => (
-                                            <li key={name}>
-                                                <code>{name}</code>: {schema.type} {schema.nullable ? " (allows null)" : ""}
-                                            </li>
-                                        )
-                                    )}
-                                </ul>
+                                    <label inert={saving}>
+                                        Strategy
+                                        <select
+                                            value={selectedTask.retryPolicy?.strategy ?? "none"}
+                                            onChange={(event) => handleRetryPolicyChange({strategy: event.target.value})}
+                                        >
+                                            <option value="none">None</option>
+                                            <option value="fixed-delay">Fixed delay</option>
+                                            <option value="exponential-backoff">Exponential backoff</option>
+                                        </select>
+                                    </label>
 
-                                <label inert={saving}>
-                                    Configuration JSON
+                                    <label inert={saving}>
+                                        Maximum attempts
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            step={1}
+                                            value={selectedTask.retryPolicy?.maxAttempts ?? 1}
+                                            onChange={(event) => {
+                                                const value = event.target.valueAsNumber;
+
+                                                if (Number.isInteger(value) && value >= 1) {
+                                                    handleRetryPolicyChange({maxAttempts: value});
+                                                }
+                                            }}
+                                        />
+                                    </label>
+
+                                    <label inert={saving}>
+                                        Initial delay (milliseconds)
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step={1}
+                                            value={selectedTask.retryPolicy?.initialDelayMs ?? 0}
+                                            onChange={(event) => {
+                                                const value = event.target.valueAsNumber;
+
+                                                if (Number.isSafeInteger(value) && value >= 0) {
+                                                    handleRetryPolicyChange({initialDelayMs: value});
+                                                }
+                                            }}
+                                        />
+                                    </label>
+                                </fieldset>
+
+                                <fieldset disabled={saving}>
+                                    <legend>Condition</legend>
+
+                                    <p>{selectedTask.condition ? "This task has an applied condition." : "This task has no condition."}</p>
+
+                                    <label inert={saving}>
+                                        Left value (JSON)
+                                        <input
+                                            type="text"
+                                            value={conditionLeftText}
+                                            onChange={(event) => {
+                                                setConditionLeftText(event.target.value);
+                                                setConditionDraftChanged(true);
+                                            }}
+                                        />
+                                    </label>
 
                                     <button
                                         type="button"
                                         disabled={saving}
-                                        onClick={openConfigReferencePicker}
+                                        onClick={() => setOutputReferenceDestination("conditionLeft")}
                                     >
-                                        Insert output reference…
+                                        Use output reference
                                     </button>
 
-                                    {(selectedTask && outputReferenceDestination === "config") && (
-                                        <div>
-                                            <label>
-                                                Insert as
-                                                <select
-                                                    value={configReferenceMode}
-                                                    onChange={(event) => (
-                                                        setConfigReferenceMode(event.target.value === "insideString" ? "insideString" : "jsonValue")
-                                                    )}
-                                                >
-                                                    <option value="jsonValue">JSON value</option>
-                                                    <option value="insideString">Inside a string</option>
-                                                </select>
-                                            </label>
-
-                                            <OutputReferencePicker
-                                                key={`${selectedTask.id}:config`}
-                                                currentTaskId={selectedTask.id}
-                                                tasks={nodes.map((node) => node.data.taskDefinition)}
-                                                taskTypeResponses={taskTypeResponses}
-                                                onInsert={insertConfigReference}
-                                                onCancel={() => setOutputReferenceDestination(null)}
-                                            />
-                                        </div>
+                                    {(selectedTask && outputReferenceDestination === "conditionLeft") && (
+                                        <OutputReferencePicker
+                                            key={`${selectedTask.id}:conditionLeft`}
+                                            currentTaskId={selectedTask.id}
+                                            tasks={nodes.map((node) => node.data.taskDefinition)}
+                                            taskTypeResponses={taskTypeResponses}
+                                            onInsert={(reference) => insertConditionReference("conditionLeft", reference)}
+                                            onCancel={() => setOutputReferenceDestination(null)}
+                                        />
                                     )}
 
-                                    <textarea
-                                        rows={12}
-                                        value={configText}
-                                        ref={configTextareaRef}
-                                        onChange={(event) => {
-                                            setConfigText(event.target.value);
-                                            setConfigError(null);
-                                            setConfigDraftChanged(true);
-                                        }}
-                                    />
-                                </label>
+                                    <label inert={saving}>
+                                        Operator
+                                        <select
+                                            value={conditionOperator}
+                                            onChange={(event) => {
+                                                setConditionOperator(event.target.value);
+                                                setConditionDraftChanged(true);
+                                            }}
+                                        >
+                                            <option value="equals">Equals</option>
+                                            <option value="not-equals">Does not equal</option>
+                                            <option value="greater-than">Greater than</option>
+                                            <option value="greater-than-or-equal">Greater than or equal</option>
+                                            <option value="less-than">Less than</option>
+                                            <option value="less-than-or-equal">Less than or equal</option>
+                                        </select>
+                                    </label>
 
-                                <p>Apply your changes before selecting another task.</p>
+                                    <label inert={saving}>
+                                        Right value (JSON)
+                                        <input
+                                            type="text"
+                                            value={conditionRightText}
+                                            onChange={(event) => {
+                                                setConditionRightText(event.target.value);
+                                                setConditionDraftChanged(true);
+                                            }}
+                                        />
+                                    </label>
 
-                                <button type="button" onClick={handleApplyConfig} inert={saving}>
-                                    Apply configuration
-                                </button>
-
-                                {configError ? <p role="alert">{configError}</p> : null}
-                            </fieldset>
-
-                            <fieldset>
-                                <legend>Retry Policy</legend>
-
-                                <label inert={saving}>
-                                    Strategy
-                                    <select
-                                        value={selectedTask.retryPolicy?.strategy ?? "none"}
-                                        onChange={(event) => handleRetryPolicyChange({strategy: event.target.value})}
+                                    <button
+                                        type="button"
+                                        disabled={saving}
+                                        onClick={() => setOutputReferenceDestination("conditionRight")}
                                     >
-                                        <option value="none">None</option>
-                                        <option value="fixed-delay">Fixed delay</option>
-                                        <option value="exponential-backoff">Exponential backoff</option>
-                                    </select>
-                                </label>
+                                        Use output reference
+                                    </button>
 
-                                <label inert={saving}>
-                                    Maximum attempts
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        step={1}
-                                        value={selectedTask.retryPolicy?.maxAttempts ?? 1}
-                                        onChange={(event) => {
-                                            const value = event.target.valueAsNumber;
+                                    {(selectedTask && outputReferenceDestination === "conditionRight") && (
+                                        <OutputReferencePicker
+                                            key={`${selectedTask.id}:conditionRight`}
+                                            currentTaskId={selectedTask.id}
+                                            tasks={nodes.map((node) => node.data.taskDefinition)}
+                                            taskTypeResponses={taskTypeResponses}
+                                            onInsert={(reference) => insertConditionReference("conditionRight", reference)}
+                                            onCancel={() => setOutputReferenceDestination(null)}
+                                        />
+                                    )}
 
-                                            if (Number.isInteger(value) && value >= 1) {
-                                                handleRetryPolicyChange({maxAttempts: value});
-                                            }
-                                        }}
-                                    />
-                                </label>
+                                    <p>Apply changes before selecting another task.</p>
 
-                                <label inert={saving}>
-                                    Initial delay (milliseconds)
-                                    <input
-                                        type="number"
-                                        min={0}
-                                        step={1}
-                                        value={selectedTask.retryPolicy?.initialDelayMs ?? 0}
-                                        onChange={(event) => {
-                                            const value = event.target.valueAsNumber;
-
-                                            if (Number.isSafeInteger(value) && value >= 0) {
-                                                handleRetryPolicyChange({initialDelayMs: value});
-                                            }
-                                        }}
-                                    />
-                                </label>
-                            </fieldset>
-
-                            <fieldset disabled={saving}>
-                                <legend>Condition</legend>
-
-                                <p>{selectedTask.condition ? "This task has an applied condition." : "This task has no condition."}</p>
-
-                                <label inert={saving}>
-                                    Left value (JSON)
-                                    <input
-                                        type="text"
-                                        value={conditionLeftText}
-                                        onChange={(event) => {
-                                            setConditionLeftText(event.target.value);
-                                            setConditionDraftChanged(true);
-                                        }}
-                                    />
-                                </label>
-
-                                <button
-                                    type="button"
-                                    disabled={saving}
-                                    onClick={() => setOutputReferenceDestination("conditionLeft")}
-                                >
-                                    Use output reference
-                                </button>
-
-                                {(selectedTask && outputReferenceDestination === "conditionLeft") && (
-                                    <OutputReferencePicker
-                                        key={`${selectedTask.id}:conditionLeft`}
-                                        currentTaskId={selectedTask.id}
-                                        tasks={nodes.map((node) => node.data.taskDefinition)}
-                                        taskTypeResponses={taskTypeResponses}
-                                        onInsert={(reference) => insertConditionReference("conditionLeft", reference)}
-                                        onCancel={() => setOutputReferenceDestination(null)}
-                                    />
-                                )}
-
-                                <label inert={saving}>
-                                    Operator
-                                    <select
-                                        value={conditionOperator}
-                                        onChange={(event) => {
-                                            setConditionOperator(event.target.value);
-                                            setConditionDraftChanged(true);
-                                        }}
+                                    <button
+                                        type="button"
+                                        onClick={handleApplyCondition}
+                                        inert={saving}
                                     >
-                                        <option value="equals">Equals</option>
-                                        <option value="not-equals">Does not equal</option>
-                                        <option value="greater-than">Greater than</option>
-                                        <option value="greater-than-or-equal">Greater than or equal</option>
-                                        <option value="less-than">Less than</option>
-                                        <option value="less-than-or-equal">Less than or equal</option>
-                                    </select>
-                                </label>
+                                        Apply condition
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={handleRemoveCondition}
+                                        inert={saving}
+                                    >
+                                        Remove condition
+                                    </button>
+
+                                    {conditionError ? <p role="alert">{conditionError}</p> : null}
+                                </fieldset>
 
                                 <label inert={saving}>
-                                    Right value (JSON)
                                     <input
-                                        type="text"
-                                        value={conditionRightText}
-                                        onChange={(event) => {
-                                            setConditionRightText(event.target.value);
-                                            setConditionDraftChanged(true);
-                                        }}
+                                        type="checkbox"
+                                        checked={selectedTask.allowSkipped}
+                                        onChange={(event) =>
+                                            handleAllowSkippedChange(event.target.checked)
+                                        }
                                     />
+                                    Allow skipped dependencies
                                 </label>
 
                                 <button
                                     type="button"
-                                    disabled={saving}
-                                    onClick={() => setOutputReferenceDestination("conditionRight")}
-                                >
-                                    Use output reference
-                                </button>
-
-                                {(selectedTask && outputReferenceDestination === "conditionRight") && (
-                                    <OutputReferencePicker
-                                        key={`${selectedTask.id}:conditionRight`}
-                                        currentTaskId={selectedTask.id}
-                                        tasks={nodes.map((node) => node.data.taskDefinition)}
-                                        taskTypeResponses={taskTypeResponses}
-                                        onInsert={(reference) => insertConditionReference("conditionRight", reference)}
-                                        onCancel={() => setOutputReferenceDestination(null)}
-                                    />
-                                )}
-
-                                <p>Apply changes before selecting another task.</p>
-
-                                <button
-                                    type="button"
-                                    onClick={handleApplyCondition}
+                                    onClick={handleDeleteSelectedTask}
                                     inert={saving}
                                 >
-                                    Apply condition
+                                    Delete task
                                 </button>
-
-                                <button
-                                    type="button"
-                                    onClick={handleRemoveCondition}
-                                    inert={saving}
-                                >
-                                    Remove condition
-                                </button>
-
-                                {conditionError ? <p role="alert">{conditionError}</p> : null}
-                            </fieldset>
-
-                            <label inert={saving}>
-                                <input
-                                    type="checkbox"
-                                    checked={selectedTask.allowSkipped}
-                                    onChange={(event) =>
-                                        handleAllowSkippedChange(event.target.checked)
-                                    }
-                                />
-                                Allow skipped dependencies
-                            </label>
-
-                            <button
-                                type="button"
-                                onClick={handleDeleteSelectedTask}
-                                inert={saving}
-                            >
-                                Delete task
-                            </button>
-                        </div>
-                    ) : (
-                        <p>Select a task to see its settings.</p>
-                    )}
-                </aside>
-            </div>
+                            </div>
+                        ) : (
+                            <p>Select a task to see its settings.</p>
+                        )}
+                    </div>
+                )}
+            </aside>
         </div>
     );
 }
