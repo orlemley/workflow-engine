@@ -122,7 +122,7 @@ public class WorkflowService {
         CompiledWorkflowSnapshot compiledWorkflowSnapshot;
 
         try {
-            compiledWorkflowSnapshot = workflowEngine.compileAndStoreWorkflow(workflowDefinition);
+            compiledWorkflowSnapshot = workflowEngine.compileAndStoreWorkflow(workflowDefinition, storedWorkflowDefinition.getName());
         } catch (Exception exception) {
             throw new CouldNotCompileException(workflowId, exception);
         }

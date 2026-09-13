@@ -1,5 +1,5 @@
 import {useEffect, useState} from "react";
-import {useNavigate, useParams} from "react-router-dom";
+import {Link, useNavigate, useParams} from "react-router-dom";
 import type {CompiledWorkflowResponse} from "../types/compiledWorkflowResponse";
 import WorkflowExecutionGraph from "../components/WorkflowExecutionGraph";
 import type {StartWorkflowRunRequest} from "../types/startWorkflowRunRequest";
@@ -123,7 +123,16 @@ function CompiledWorkflowPage() {
         <div>
             <h1>Compiled Workflow</h1>
             <p>ID: {compiledWorkflow.compiledWorkflowId}</p>
-            <p>Source workflow: {compiledWorkflow.workflowId}</p>
+
+            <p>
+                Source workflow:{" "}
+                <Link
+                    to={`/workflows/${encodeURIComponent(compiledWorkflow.workflowId)}`}
+                >
+                    {compiledWorkflow.workflowName ?? compiledWorkflow.workflowId}
+                </Link>
+            </p>
+
             <p>Tasks: {compiledWorkflow.tasks.length}</p>
 
             <button

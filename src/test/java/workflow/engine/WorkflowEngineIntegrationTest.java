@@ -474,7 +474,7 @@ class WorkflowEngineIntegrationTest {
 
         CompiledWorkflow compiledWorkflow = context.workflowEngine.compile(workflowDefinition);
 
-        CompiledWorkflowSnapshot compiledWorkflowSnapshot = context.stateManager.storeCompiledWorkflow(compiledWorkflow.getId(), compiledWorkflow);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = context.stateManager.storeCompiledWorkflow(compiledWorkflow.getId(), null, compiledWorkflow);
 
         String firstWorkflowRunId = context.workflowEngine.submitStoredCompiledWorkflow(compiledWorkflowSnapshot.getCompiledWorkflowId());
         String secondWorkflowRunId = context.workflowEngine.submitStoredCompiledWorkflow(compiledWorkflowSnapshot.getCompiledWorkflowId());

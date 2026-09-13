@@ -16,7 +16,7 @@ function CompiledWorkflowsPage() {
                 renderButton={(compiledWorkflowSummary) => (
                     <>
                         <strong>{compiledWorkflowSummary.compiledWorkflowId}</strong>
-                        <span>Workflow: {compiledWorkflowSummary.workflowId}</span>
+                        <span>Workflow: {compiledWorkflowSummary.workflowName ?? compiledWorkflowSummary.workflowId}</span>
                     </>
                 )}
 

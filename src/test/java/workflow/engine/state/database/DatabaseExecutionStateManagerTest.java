@@ -90,7 +90,7 @@ class DatabaseExecutionStateManagerTest extends ExecutionStateManagerTest {
 
         CompiledWorkflow compiledWorkflow = createSingleTaskWorkflow();
 
-        CompiledWorkflowSnapshot compiledWorkflowSnapshot = stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow);
 
         String compiledWorkflowId = compiledWorkflowSnapshot.getCompiledWorkflowId();
 

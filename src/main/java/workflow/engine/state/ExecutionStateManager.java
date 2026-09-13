@@ -15,6 +15,7 @@ public interface ExecutionStateManager {
 
     CompiledWorkflowSnapshot storeCompiledWorkflow(
             String workflowId,
+            String workflowName,
             CompiledWorkflow compiledWorkflow
     );
 

@@ -44,6 +44,6 @@ public class CompiledWorkflowMapper {
             dependencyDtos.add(dependencyDto);
         }
 
-        return new CompiledWorkflowResponse(compiledWorkflowSnapshot.getCompiledWorkflowId(), compiledWorkflowSnapshot.getWorkflowId(), compiledTaskSummaryDtos, dependencyDtos, compiledWorkflowSnapshot.getCreationTime());
+        return new CompiledWorkflowResponse(compiledWorkflowSnapshot.getCompiledWorkflowId(), compiledWorkflowSnapshot.getWorkflowId(), compiledWorkflowSnapshot.getWorkflowName(), compiledTaskSummaryDtos, dependencyDtos, compiledWorkflowSnapshot.getCreationTime());
     }
 }

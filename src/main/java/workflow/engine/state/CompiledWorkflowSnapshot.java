@@ -7,11 +7,12 @@ import java.time.Instant;
 public class CompiledWorkflowSnapshot {
     private final String compiledWorkflowId;
     private final String workflowId;
+    private final String workflowName;
     private final String compiledWorkflowHash;
     private final CompiledWorkflow compiledWorkflow;
     private final Instant creationTime;
 
-    public CompiledWorkflowSnapshot(String compiledWorkflowId, String workflowId, String compiledWorkflowHash, CompiledWorkflow compiledWorkflow, Instant creationTime) {
+    public CompiledWorkflowSnapshot(String compiledWorkflowId, String workflowId, String workflowName, String compiledWorkflowHash, CompiledWorkflow compiledWorkflow, Instant creationTime) {
         if (compiledWorkflowId == null || compiledWorkflowId.isBlank()) {
             throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
         }
@@ -34,6 +35,7 @@ public class CompiledWorkflowSnapshot {
 
         this.compiledWorkflowId = compiledWorkflowId;
         this.workflowId = workflowId;
+        this.workflowName = workflowName;
         this.compiledWorkflowHash = compiledWorkflowHash;
         this.compiledWorkflow = compiledWorkflow;
         this.creationTime = creationTime;
@@ -45,6 +47,10 @@ public class CompiledWorkflowSnapshot {
 
     public String getWorkflowId() {
         return workflowId;
+    }
+
+    public String getWorkflowName() {
+        return workflowName;
     }
 
     public String getCompiledWorkflowHash() {

@@ -45,7 +45,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public CompiledWorkflowSnapshot storeCompiledWorkflow(String workflowId, CompiledWorkflow compiledWorkflow) {
+    public CompiledWorkflowSnapshot storeCompiledWorkflow(String workflowId, String workflowName, CompiledWorkflow compiledWorkflow) {
         if (workflowId == null || workflowId.isBlank()) {
             throw new IllegalArgumentException("Workflow id cannot be null or blank");
         }
@@ -82,6 +82,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             StoredCompiledWorkflow storedCompiledWorkflow = new StoredCompiledWorkflow(
                     compiledWorkflowId,
                     workflowId,
+                    workflowName,
                     compiledWorkflowHash,
                     compiledWorkflow,
                     clock.instant()

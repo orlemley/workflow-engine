@@ -33,7 +33,7 @@ public abstract class ExecutionStateManagerTest {
 
         CompiledWorkflow workflow = createSingleTaskWorkflow();
 
-        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", workflow);
+        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, workflow);
 
         Optional<WorkflowRunSnapshot> optionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId());
 
@@ -62,7 +62,7 @@ public abstract class ExecutionStateManagerTest {
 
         CompiledWorkflow workflow = createSingleTaskWorkflow();
 
-        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", workflow);
+        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, workflow);
 
         Optional<WorkflowRunSnapshot> firstOptionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId());
         Optional<WorkflowRunSnapshot> secondOptionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId());
@@ -803,7 +803,7 @@ public abstract class ExecutionStateManagerTest {
     void getsStartedWorkflowRunIds() {
         ExecutionStateManager stateManager = createStateManager(mutableClock);
 
-        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", createSingleTaskWorkflow());
+        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, createSingleTaskWorkflow());
 
         WorkflowRunSnapshot createdWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
         WorkflowRunSnapshot workflowRunToStart = stateManager.tryCreateWorkflowRun("468a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
@@ -859,7 +859,7 @@ public abstract class ExecutionStateManagerTest {
     protected WorkflowRunSnapshot createWorkflowRun(ExecutionStateManager stateManager) {
         CompiledWorkflow compiledWorkflow = createSingleTaskWorkflow();
 
-        CompiledWorkflowSnapshot storedCompiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", compiledWorkflow);
+        CompiledWorkflowSnapshot storedCompiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow);
 
         return stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", storedCompiledWorkflow.getCompiledWorkflowId()).orElseThrow();
     }

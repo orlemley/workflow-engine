@@ -58,10 +58,10 @@ public class WorkflowEngine implements AutoCloseable {
         this.clock = clock;
     }
 
-    public CompiledWorkflowSnapshot compileAndStoreWorkflow(WorkflowDefinition workflowDefinition) {
+    public CompiledWorkflowSnapshot compileAndStoreWorkflow(WorkflowDefinition workflowDefinition, String workflowName) {
         CompiledWorkflow compiledWorkflow = compile(workflowDefinition);
 
-        return stateManager.storeCompiledWorkflow(workflowDefinition.getId(), compiledWorkflow);
+        return stateManager.storeCompiledWorkflow(workflowDefinition.getId(), workflowName, compiledWorkflow);
     }
 
     public CompiledWorkflow compile(WorkflowDefinition workflowDefinition) {
@@ -73,7 +73,7 @@ public class WorkflowEngine implements AutoCloseable {
     }
 
     public String submitCompiledWorkflow(CompiledWorkflow compiledWorkflow) {
-        CompiledWorkflowSnapshot compiledWorkflowSnapshot = stateManager.storeCompiledWorkflow(compiledWorkflow.getId(), compiledWorkflow);
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = stateManager.storeCompiledWorkflow(compiledWorkflow.getId(), null, compiledWorkflow);
 
         return submitStoredCompiledWorkflow(compiledWorkflowSnapshot.getCompiledWorkflowId());
     }

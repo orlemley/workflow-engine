@@ -116,7 +116,6 @@ function WorkflowExecutionGraph({compiledTaskSummaries, dependencies, taskRuns, 
 
         return () => {
             cancelled = true;
-            elk.terminateWorker();
         };
     }, [compiledTaskSummaries, dependencies]);
 

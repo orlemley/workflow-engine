@@ -62,7 +62,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public CompiledWorkflowSnapshot storeCompiledWorkflow(String workflowId, CompiledWorkflow compiledWorkflow) {
+    public CompiledWorkflowSnapshot storeCompiledWorkflow(String workflowId, String workflowName, CompiledWorkflow compiledWorkflow) {
         if (workflowId == null || workflowId.isBlank()) {
             throw new IllegalArgumentException("Workflow id cannot be null or blank");
         }
@@ -75,16 +75,18 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 INSERT INTO compiled_workflows (
                     compiled_workflow_id,
                     workflow_id,
+                    workflow_name,
                     compiled_workflow_hash,
                     compiled_workflow,
                     creation_time
                 )
-                VALUES (?, ?, ?, ?::jsonb, ?)
+                VALUES (?, ?, ?, ?, ?::jsonb, ?)
                 ON CONFLICT (workflow_id, compiled_workflow_hash)
                     DO NOTHING
                 RETURNING
                     compiled_workflow_id,
                     workflow_id,
+                    workflow_name,
                     compiled_workflow_hash,
                     compiled_workflow,
                     creation_time
@@ -161,9 +163,10 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setObject(1, compiledWorkflowId);
                 statement.setObject(2, workflowId);
-                statement.setObject(3, compiledWorkflowHash);
-                statement.setString(4, compiledWorkflowJsonString);
-                statement.setObject(5, creationTime.atOffset(ZoneOffset.UTC));
+                statement.setString(3, workflowName);
+                statement.setObject(4, compiledWorkflowHash);
+                statement.setString(5, compiledWorkflowJsonString);
+                statement.setObject(6, creationTime.atOffset(ZoneOffset.UTC));
 
                 try (ResultSet resultSet = statement.executeQuery()){
                     if (!(resultSet.next())) {
@@ -206,6 +209,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 SELECT
                     compiled_workflow_id,
                     workflow_id,
+                    workflow_name,
                     compiled_workflow_hash,
                     compiled_workflow,
                     creation_time
@@ -237,6 +241,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 SELECT
                     compiled_workflow_id,
                     workflow_id,
+                    workflow_name,
                     compiled_workflow_hash,
                     compiled_workflow,
                     creation_time
@@ -4365,6 +4370,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 SELECT
                     compiled_workflow_id,
                     workflow_id,
+                    workflow_name,
                     compiled_workflow_hash,
                     compiled_workflow,
                     creation_time
@@ -4393,6 +4399,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 SELECT
                     compiled_workflow_id,
                     workflow_id,
+                    workflow_name,
                     compiled_workflow_hash,
                     compiled_workflow,
                     creation_time
@@ -4808,6 +4815,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
         return new CompiledWorkflowSnapshot(
                 resultSet.getObject("compiled_workflow_id", UUID.class).toString(),
                 resultSet.getString("workflow_id"),
+                resultSet.getString("workflow_name"),
                 resultSet.getString("compiled_workflow_hash"),
                 compiledWorkflow,
                 resultSet.getObject("creation_time", OffsetDateTime.class).toInstant()

@@ -16,8 +16,8 @@ public class SchemaDto {
         this.type = type;
         this.nullable = nullable;
         this.restricted = restricted;
-        this.allowedValues = Collections.unmodifiableSet(new LinkedHashSet<>(allowedValues));
-        this.fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields));
+        this.allowedValues = allowedValues == null ? null : Collections.unmodifiableSet(new LinkedHashSet<>(allowedValues));
+        this.fields = fields == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(fields));
         this.elementSchema = elementSchema;
         this.allowsUnknownValues = allowsUnknownValues;
         this.unknownValuesSchema = unknownValuesSchema;

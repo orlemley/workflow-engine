@@ -34,29 +34,8 @@ public class CompiledWorkflowService {
     }
     public CompiledWorkflowResponse getCompiledWorkflow(String compiledWorkflowId) {
         CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(compiledWorkflowId);
-        CompiledWorkflow compiledWorkflow = compiledWorkflowSnapshot.getCompiledWorkflow();
 
-        Map<String, CompiledTask> compiledTasks = compiledWorkflow.getCompiledTasks();
-        List<CompiledTaskSummaryDto> compiledTaskSummaryDtos = new ArrayList<>();
-
-        for (CompiledTask compiledTask : compiledTasks.values()) {
-            TaskType taskType = compiledTask.getType();
-
-            CompiledTaskSummaryDto compiledTaskSummaryDto = new CompiledTaskSummaryDto(compiledTask.getTaskId(), taskType.getName(), taskType.getVersion());
-
-            compiledTaskSummaryDtos.add(compiledTaskSummaryDto);
-        }
-
-        Set<Dependency> dependencies = compiledWorkflow.getDependencies();
-        List<DependencyDto> dependencyDtos = new ArrayList<>();
-
-        for (Dependency dependency : dependencies) {
-            DependencyDto dependencyDto = new DependencyDto(dependency.getPrerequisiteTaskId(), dependency.getDependentTaskId());
-
-            dependencyDtos.add(dependencyDto);
-        }
-
-        return new CompiledWorkflowResponse(compiledWorkflowSnapshot.getCompiledWorkflowId(), compiledWorkflowSnapshot.getWorkflowId(), compiledTaskSummaryDtos, dependencyDtos, compiledWorkflowSnapshot.getCreationTime());
+        return compiledWorkflowMapper.convertToCompiledWorkflowResponse(compiledWorkflowSnapshot);
     }
 
     public List<CompiledWorkflowSummaryResponse> getCompiledWorkflows() {
@@ -64,7 +43,7 @@ public class CompiledWorkflowService {
         List<CompiledWorkflowSummaryResponse> compiledWorkflowSummaryResponses = new ArrayList<>();
 
         for (CompiledWorkflowSnapshot compiledWorkflowSnapshot : compiledWorkflowSnapshots.values()) {
-            CompiledWorkflowSummaryResponse compiledWorkflowSummaryResponse = new CompiledWorkflowSummaryResponse(compiledWorkflowSnapshot.getCompiledWorkflowId(), compiledWorkflowSnapshot.getWorkflowId(), compiledWorkflowSnapshot.getCreationTime());
+            CompiledWorkflowSummaryResponse compiledWorkflowSummaryResponse = new CompiledWorkflowSummaryResponse(compiledWorkflowSnapshot.getCompiledWorkflowId(), compiledWorkflowSnapshot.getWorkflowId(), compiledWorkflowSnapshot.getWorkflowName(), compiledWorkflowSnapshot.getCreationTime());
 
             compiledWorkflowSummaryResponses.add(compiledWorkflowSummaryResponse);
         }

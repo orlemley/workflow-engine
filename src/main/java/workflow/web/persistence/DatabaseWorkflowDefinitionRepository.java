@@ -11,6 +11,8 @@ import javax.sql.DataSource;
 import java.sql.*;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -39,7 +41,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     workflow_definition,
                     workflow_layout
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
                 RETURNING
                     workflow_id,
                     name,
@@ -76,8 +78,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
             statement.setString(1, workflowId);
             statement.setString(2, name);
             statement.setLong(3, version);
-            statement.setObject(4, currentTime);
-            statement.setObject(5, currentTime);
+            statement.setObject(4, currentTime.atOffset(ZoneOffset.UTC));
+            statement.setObject(5, currentTime.atOffset(ZoneOffset.UTC));
             statement.setString(6, workflowDefinitionJson);
             statement.setString(7, workflowLayoutJson);
 
@@ -166,8 +168,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     name = ?,
                     version = version + 1,
                     update_time = ?,
-                    workflow_definition = ?,
-                    workflow_layout = ?
+                    workflow_definition = ?::jsonb,
+                    workflow_layout = ?::jsonb
                 WHERE workflow_id = ?
                     AND version = ?
                 RETURNING
@@ -206,7 +208,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                 PreparedStatement updateStatement = connection.prepareStatement(updateSql)
         ) {
             updateStatement.setString(1, updateWorkflowRequest.name);
-            updateStatement.setObject(2, currentTime);
+            updateStatement.setObject(2, currentTime.atOffset(ZoneOffset.UTC));
             updateStatement.setString(3, workflowDefinitionJson);
             updateStatement.setString(4, workflowLayoutJson);
             updateStatement.setString(5, workflowId);
@@ -277,8 +279,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     resultSet.getString("workflow_id"),
                     resultSet.getString("name"),
                     resultSet.getLong("version"),
-                    resultSet.getObject("creation_time", Instant.class),
-                    resultSet.getObject("update_time", Instant.class),
+                    resultSet.getObject("creation_time", OffsetDateTime.class).toInstant(),
+                    resultSet.getObject("update_time", OffsetDateTime.class).toInstant(),
                     workflowDefinition,
                     workflowLayout
             );
