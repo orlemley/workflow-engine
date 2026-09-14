@@ -19,7 +19,7 @@ function WorkflowsPage() {
                         type="button"
                         onClick={() => navigate("/workflows/new")}
                     >
-                        New workflow
+                        + New Workflow
                     </button>
                 </div>
             </div>

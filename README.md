@@ -19,7 +19,8 @@ The project demonstrates:
 - Heartbeat service that renews attempt leases
 - Workflow and task execution state
 - Spring boot REST API
-- A simple command line interface
+- A TypeScript/React frontend
+- A drag and drop workflow editor
 
 ---
 
@@ -505,8 +506,11 @@ mvn test
 
 This is an early-stage workflow engine project focused on demonstrating the core concepts of a workflow orchestration engine.
 
-Version 0.7 includes:
+Version 0.9 includes:
 
+- TypeScript/React frontend
+- Drag-and-drop workflow editor
+- Workflow resumability
 - Dependency-aware scheduling
 - Parallel task execution
 - Database persistence of workflow state
@@ -520,9 +524,6 @@ Version 0.7 includes:
 
 Planned improvements may include:
 
- - Workflow resumability
  - More built-in task types
- - Web/desktop interface
- - Better visualization/logging of outputs
- - Drag-and-drop workflow editor
+ - Packaged Desktop App
  - Ability to create and use task plugins

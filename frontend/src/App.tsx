@@ -1,4 +1,4 @@
-import { useNavigate, Route, Routes } from "react-router-dom";
+import {useNavigate, Route, Routes, NavLink} from "react-router-dom";
 import "./App.css";
 import WorkflowRunsPage from "./pages/WorkflowRunsPage.tsx";
 import CompiledWorkflowsPage from "./pages/CompiledWorkflowsPage.tsx";
@@ -6,42 +6,55 @@ import WorkflowsPage from "./pages/WorkflowsPage.tsx";
 import CompiledWorkflowPage from "./pages/CompiledWorkflowPage.tsx";
 import WorkflowPageRoute from "./pages/WorkflowPageRoute.tsx";
 import WorkflowRunPageRoute from "./pages/WorkflowRunPageRoute.tsx";
-
-function HomePage() {
-    return (
-        <>
-            <h1>Workflow Engine</h1>
-            <p>Select something from the menu.</p>
-        </>
-    );
-}
+import HomePage from "./pages/HomePage.tsx";
 
 function Sidebar() {
     const navigate = useNavigate();
 
     return (
         <aside className="sidebar">
-            <h2>Workflow Engine</h2>
+            <div className="sidebar-header">
+                <h2 className="sidebar-title">Workflow Engine</h2>
+            </div>
 
-            <button onClick={() => navigate(-1)}>
-                ← Back
-            </button>
+            <div className="sidebar-navigation">
+                <button
+                    className="sidebar-back-button"
+                    onClick={() => navigate(-1)}
+                >
+                    ← Back
+                </button>
 
-            <button onClick={() => navigate("/")}>
-                Home
-            </button>
+                <div className="sidebar-page-links-area">
+                    <NavLink
+                        to="/"
+                        className={({isActive}) => isActive ? "sidebar-page-link active" : "sidebar-page-link"}
+                    >
+                        Home
+                    </NavLink>
 
-            <button onClick={() => navigate("/workflows")}>
-                Workflows
-            </button>
+                    <NavLink
+                        to="/workflows"
+                        className={({isActive}) => isActive ? "sidebar-page-link active" : "sidebar-page-link"}
+                    >
+                        Workflows
+                    </NavLink>
 
-            <button onClick={() => navigate("/compiled-workflows")}>
-                Compiled Workflows
-            </button>
+                    <NavLink
+                        to="/compiled-workflows"
+                        className={({isActive}) => isActive ? "sidebar-page-link active" : "sidebar-page-link"}
+                    >
+                        Compiled Workflows
+                    </NavLink>
 
-            <button onClick={() => navigate("/workflow-runs")}>
-                Workflow Runs
-            </button>
+                    <NavLink
+                        to="/workflow-runs"
+                        className={({isActive}) => isActive ? "sidebar-page-link active" : "sidebar-page-link"}
+                    >
+                        Workflow Runs
+                    </NavLink>
+                </div>
+            </div>
         </aside>
     );
 }
@@ -53,7 +66,10 @@ function App() {
 
             <main className="content">
                 <Routes>
-                    <Route path="/" element={<HomePage />} />
+                    <Route
+                        path="/"
+                        element={<HomePage />}
+                    />
 
                     <Route
                         path="/workflows"
