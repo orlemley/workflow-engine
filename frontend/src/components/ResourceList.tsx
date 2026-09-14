@@ -5,9 +5,10 @@ type ResourceListProps<T> = {
     getId: (item: T) => string;
     renderButton: (item: T) => React.ReactNode;
     onSelect: (item: T) => void;
+    getSortTime?: (item: T) => string | null | undefined;
 };
 
-function ResourceList<T>({url, getId, renderButton, onSelect,}: ResourceListProps<T>) {
+function ResourceList<T>({url, getId, renderButton, onSelect, getSortTime}: ResourceListProps<T>) {
     const [items, setItems] = useState<T[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -31,8 +32,20 @@ function ResourceList<T>({url, getId, renderButton, onSelect,}: ResourceListProp
 
                 const data: T[] = await response.json();
 
+                const sortedData = getSortTime
+                    ? Array.from(data).sort((a, b) => {
+                        const aTime = Date.parse(getSortTime(a) ?? "");
+                        const bTime = Date.parse(getSortTime(b) ?? "");
+
+                        const safeATime = Number.isNaN(aTime) ? Number.NEGATIVE_INFINITY : aTime;
+                        const safeBTime = Number.isNaN(bTime) ? Number.NEGATIVE_INFINITY : bTime;
+
+                        return safeBTime - safeATime;
+                    })
+                    : Array.from(data);
+
                 if (!(controller.signal.aborted)) {
-                    setItems(data);
+                    setItems(sortedData);
                 }
             } catch (error) {
                 if (!(controller.signal.aborted)) {

@@ -43,6 +43,7 @@ function WorkflowsPage() {
                 )}
 
                 onSelect={(workflowSummary) => navigate(`/workflows/${workflowSummary.id}`)}
+                getSortTime={(workflowSummary) => (workflowSummary.updateTime ?? workflowSummary.creationTime)}
             />
         </div>
     );

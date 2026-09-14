@@ -30,7 +30,6 @@ function WorkflowRunsPage() {
                               {workflowRunSummary.workflowRunStatus}
                             </span>
 
-
                             <span>
                                 {(workflowRunSummary.completionTime ?? workflowRunSummary.startTime ?? workflowRunSummary.creationTime)
                                     ? new Date(workflowRunSummary.completionTime ?? workflowRunSummary.startTime ?? workflowRunSummary.creationTime).toLocaleString()
@@ -41,6 +40,7 @@ function WorkflowRunsPage() {
                 )}
 
                 onSelect={(workflowRunSummary) => navigate(`/workflow-runs/${workflowRunSummary.workflowRunId}`)}
+                getSortTime={(workflowRunSummary) => (workflowRunSummary.completionTime ?? workflowRunSummary.startTime ?? workflowRunSummary.creationTime)}
             />
         </div>
     );

@@ -33,6 +33,7 @@ function CompiledWorkflowsPage() {
                 )}
 
                 onSelect={(compiledWorkflowSummary) => navigate(`/compiled-workflows/${compiledWorkflowSummary.compiledWorkflowId}`)}
+                getSortTime={(compiledWorkflowSummary) => compiledWorkflowSummary.creationTime}
             />
         </div>
     );
