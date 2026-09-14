@@ -6,15 +6,23 @@ function WorkflowsPage() {
     const navigate = useNavigate();
 
     return (
-        <div>
-            <h1>Workflows</h1>
+        <div className="workflows-page">
+            <div className="resource-page-header">
+                <div>
+                    <h1>Workflows</h1>
+                    <p>Create and manage saved workflow definitions.</p>
+                </div>
 
-            <button
-                type="button"
-                onClick={() => navigate("/workflows/new")}
-            >
-                New workflow
-            </button>
+                <div className="workflows-page-actions">
+                    <button
+                        className="workflows-action-button"
+                        type="button"
+                        onClick={() => navigate("/workflows/new")}
+                    >
+                        New workflow
+                    </button>
+                </div>
+            </div>
 
             <ResourceList<WorkflowSummaryResponse>
                 url="/api/workflows"
@@ -22,8 +30,15 @@ function WorkflowsPage() {
 
                 renderButton={(workflowSummary) => (
                     <>
-                        <strong>{workflowSummary.name}</strong>
-                        <span>Version {workflowSummary.version}</span>
+                        <div className="resource-button-main">
+                            <span className="resource-title">{workflowSummary.name}</span>
+                            <span className="resource-subtitle">Version {workflowSummary.version}</span>
+                        </div>
+
+                        <div className="resource-button-metadata">
+                            <span>Updated</span>
+                            <span>{workflowSummary.updateTime ? new Date(workflowSummary.updateTime).toLocaleString() : "—"}</span>
+                        </div>
                     </>
                 )}
 

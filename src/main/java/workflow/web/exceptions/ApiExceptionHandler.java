@@ -72,4 +72,13 @@ public class ApiExceptionHandler {
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(apiErrorResponse);
     }
+
+    @ExceptionHandler(WorkflowRunMissingCompiledWorkflowException.class)
+    public ResponseEntity<ApiErrorResponse> handleWorkflowRunMissingCompiledWorkflowException(WorkflowRunMissingCompiledWorkflowException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_RUN_MISSING_COMPILED_WORKFLOW", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(apiErrorResponse);
+    }
 }

@@ -5,10 +5,14 @@ function WorkflowExecutionNodeView({data, selected}: NodeProps<WorkflowExecution
     const compiledTaskSummary = data.compiledTaskSummary;
     const taskRun = data.taskRun;
 
+    const statusClass = taskRun ? `status-${taskRun.taskRunStatus.toLowerCase()}` : "status-pending";
+
+    const className = ["workflow-execution-task-node", selected ? "selected" : "", statusClass,]
+        .filter(Boolean)
+        .join(" ");
+
     return (
-        <div
-            className={selected ? "workflow-task-node selected" : "workflow-task-node"}
-        >
+        <div className={className}>
             <Handle
                 type="target"
                 position={Position.Left}

@@ -3,10 +3,12 @@ package workflow.web.services;
 import org.springframework.stereotype.Service;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.WorkflowRunOperationResult;
+import workflow.engine.state.CompiledWorkflowSnapshot;
 import workflow.engine.state.WorkflowRunSnapshot;
 import workflow.web.dto.workflowrun.WorkflowRunResponse;
 import workflow.web.dto.workflowrun.WorkflowRunSummaryResponse;
 import workflow.web.exceptions.CouldNotStartWorkflowRunException;
+import workflow.web.exceptions.WorkflowRunMissingCompiledWorkflowException;
 import workflow.web.mappers.WorkflowRunMapper;
 
 import java.util.ArrayList;
@@ -40,17 +42,32 @@ public class WorkflowRunService {
             throw new CouldNotStartWorkflowRunException(compiledWorkflowId);
         }
 
-        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots());
+        WorkflowRunSnapshot workflowRunSnapshot = workflowRunOperationResult.getWorkflowRunSnapshot();
+
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(workflowRunSnapshot.getCompiledWorkflowId());
+
+        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), compiledWorkflowSnapshot);
     }
 
     public List<WorkflowRunSummaryResponse> getWorkflowRuns() {
         Map<String, WorkflowRunSnapshot> workflowRunSnapshots = workflowEngine.getRuns();
+        Map<String, CompiledWorkflowSnapshot> compiledWorkflowSnapshots = workflowEngine.getCompiledWorkflows();
         List<WorkflowRunSummaryResponse> workflowRunSummaryResponses = new ArrayList<>();
 
         for (WorkflowRunSnapshot workflowRunSnapshot : workflowRunSnapshots.values()) {
+            String compiledWorkflowId = workflowRunSnapshot.getCompiledWorkflowId();
+
+            CompiledWorkflowSnapshot compiledWorkflowSnapshot = compiledWorkflowSnapshots.get(compiledWorkflowId);
+
+            if (compiledWorkflowSnapshot == null) {
+                throw new WorkflowRunMissingCompiledWorkflowException(workflowRunSnapshot.getWorkflowRunId(), compiledWorkflowId);
+            }
+
             WorkflowRunSummaryResponse workflowRunSummaryResponse = new WorkflowRunSummaryResponse(
                     workflowRunSnapshot.getWorkflowRunId(),
                     workflowRunSnapshot.getCompiledWorkflowId(),
+                    compiledWorkflowSnapshot.getWorkflowId(),
+                    compiledWorkflowSnapshot.getWorkflowName(),
                     workflowRunSnapshot.getWorkflowRunStatus(),
                     workflowRunSnapshot.getCreationTime(),
                     workflowRunSnapshot.getStartTime(),
@@ -66,12 +83,20 @@ public class WorkflowRunService {
     public WorkflowRunResponse getWorkflowRun(String workflowRunId) {
         WorkflowRunOperationResult workflowRunOperationResult = workflowEngine.getWorkflowRunAndTaskRuns(workflowRunId);
 
-        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots());
+        WorkflowRunSnapshot workflowRunSnapshot = workflowRunOperationResult.getWorkflowRunSnapshot();
+
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(workflowRunSnapshot.getCompiledWorkflowId());
+
+        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), compiledWorkflowSnapshot);
     }
 
     public WorkflowRunResponse cancelWorkflowRun(String workflowRunId, String cancellationReason) {
         WorkflowRunOperationResult workflowRunOperationResult = workflowEngine.cancelWorkflowRunAndGetFullResult(workflowRunId, cancellationReason);
 
-        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots());
+        WorkflowRunSnapshot workflowRunSnapshot = workflowRunOperationResult.getWorkflowRunSnapshot();
+
+        CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(workflowRunSnapshot.getCompiledWorkflowId());
+
+        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), compiledWorkflowSnapshot);
     }
 }

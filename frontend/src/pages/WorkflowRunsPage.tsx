@@ -6,8 +6,13 @@ function WorkflowRunsPage() {
     const navigate = useNavigate();
 
     return (
-        <div>
-            <h1>Workflow Runs</h1>
+        <div className="workflow-runs-page">
+            <div className="resource-page-header">
+                <div>
+                    <h1>Workflow Runs</h1>
+                    <p>Recent workflow executions</p>
+                </div>
+            </div>
 
             <ResourceList<WorkflowRunSummaryResponse>
                 url="/api/workflow-runs"
@@ -15,8 +20,23 @@ function WorkflowRunsPage() {
 
                 renderButton={(workflowRunSummary) => (
                     <>
-                        <strong>{workflowRunSummary.workflowRunId}</strong>
-                        <span>{workflowRunSummary.workflowRunStatus}</span>
+                        <div className="resource-button-main">
+                            <span className="resource-title">{workflowRunSummary.workflowName}</span>
+                            <span className="resource-subtitle">Run {workflowRunSummary.workflowRunId}</span>
+                        </div>
+
+                        <div className="resource-button-metadata">
+                            <span className={`run-status ${workflowRunSummary.workflowRunStatus.toLowerCase()}`}>
+                              {workflowRunSummary.workflowRunStatus}
+                            </span>
+
+
+                            <span>
+                                {(workflowRunSummary.completionTime ?? workflowRunSummary.startTime ?? workflowRunSummary.creationTime)
+                                    ? new Date(workflowRunSummary.completionTime ?? workflowRunSummary.startTime ?? workflowRunSummary.creationTime).toLocaleString()
+                                    : "—"}
+                            </span>
+                        </div>
                     </>
                 )}
 

@@ -6,8 +6,13 @@ function CompiledWorkflowsPage() {
     const navigate = useNavigate();
 
     return (
-        <div>
-            <h1>Compiled Workflows</h1>
+        <div className="compiled-workflows-page">
+            <div className="resource-page-header">
+                <div>
+                    <h1>Compiled Workflows</h1>
+                    <p>Previously compiled workflow snapshots</p>
+                </div>
+            </div>
 
             <ResourceList<CompiledWorkflowSummaryResponse>
                 url="/api/compiled-workflows"
@@ -15,8 +20,15 @@ function CompiledWorkflowsPage() {
 
                 renderButton={(compiledWorkflowSummary) => (
                     <>
-                        <strong>{compiledWorkflowSummary.compiledWorkflowId}</strong>
-                        <span>Workflow: {compiledWorkflowSummary.workflowName ?? compiledWorkflowSummary.workflowId}</span>
+                        <div className="resource-button-main">
+                            <span className="resource-title">{compiledWorkflowSummary.workflowName ?? compiledWorkflowSummary.workflowId}</span>
+                            <span className="resource-subtitle">{compiledWorkflowSummary.compiledWorkflowId}</span>
+                        </div>
+
+                        <div className="resource-button-metadata">
+                            <span>Created</span>
+                            <span>{compiledWorkflowSummary.creationTime ? new Date(compiledWorkflowSummary.creationTime).toLocaleString() : "—"}</span>
+                        </div>
                     </>
                 )}
 

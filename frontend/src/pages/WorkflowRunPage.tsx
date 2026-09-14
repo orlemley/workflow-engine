@@ -217,23 +217,30 @@ function WorkflowRunPage() {
                         <div className="workflow-run-metadata">
                             <div>
                                 <span className="workflow-run-metadata-label">Created</span>
-                                <span>{workflowRun.creationTime}</span>
+                                <span>{new Date(workflowRun.creationTime).toLocaleString()}</span>
                             </div>
 
                             <div>
                                 <span className="workflow-run-metadata-label">Started</span>
-                                <span>{workflowRun.startTime ?? "Not started"}</span>
+                                <span>{workflowRun.startTime ? new Date(workflowRun.startTime).toLocaleString() : "Not started"}</span>
                             </div>
 
                             <div>
                                 <span className="workflow-run-metadata-label">Completed</span>
-                                <span>{workflowRun.completionTime ?? "Not completed"}</span>
+                                <span>{workflowRun.completionTime ? new Date(workflowRun.completionTime).toLocaleString() : "Not completed"}</span>
                             </div>
                         </div>
 
-                        <Link
-                            to={`/compiled-workflows/${encodeURIComponent(workflowRun.compiledWorkflowId)}`}
-                        >
+                        <div>
+                            <span>
+                                Source workflow:{" "}
+                                <Link to={`/workflows/${encodeURIComponent(workflowRun.workflowId)}`}>
+                                    {workflowRun.workflowName}
+                                </Link>
+                            </span>
+                        </div>
+
+                        <Link to={`/compiled-workflows/${encodeURIComponent(workflowRun.compiledWorkflowId)}`}>
                             Open compiled workflow
                         </Link>
 
@@ -255,7 +262,11 @@ function WorkflowRunPage() {
                                     />
                                 </label>
 
-                                <button type="button" onClick={handleCancelRun}>
+                                <button
+                                    className="workflow-run-action-button"
+                                    type="button"
+                                    onClick={handleCancelRun}
+                                >
                                     {/* Wrote "Cancel run" instead of "Cancel" because I really don't want it to look like it cancels the menu or anything like that */}
                                     {cancelling ? "Cancelling..." : "Cancel run"}
                                 </button>
