@@ -2,6 +2,10 @@ const {app, BrowserWindow, dialog} = require("electron");
 const {spawn} = require("child_process");
 const path = require("path");
 const fs = require("fs");
+const job = require(path.join(__dirname, "native-job", "build", "Release", "job.node"));
+const net = require("net");
+
+job.createJob();
 
 let backendProcess = null;
 let postgresStarted = false;
@@ -24,11 +28,30 @@ function getDatabaseDirectory() {
     return path.join(app.getPath("userData"), "postgres-data");
 }
 
+function findAvailablePort() {
+    return new Promise((resolve, reject) => {
+        const server = net.createServer();
+
+        server.unref();
+
+        server.on("error", reject);
+
+        server.listen(0, "127.0.0.1", () => {
+            const address = server.address();
+            const port = address.port;
+
+            server.close(() => {
+                resolve(port);
+            });
+        });
+    });
+}
+
 async function initializePostgres(dataDir) {
     const versionFile = path.join(dataDir, "PG_VERSION");
 
     if (fs.existsSync(versionFile)) {
-        return;
+        return false;
     }
 
     fs.mkdirSync(dataDir, {
@@ -47,6 +70,76 @@ async function initializePostgres(dataDir) {
             "--auth-host=trust"
         ]
     );
+
+    return true;
+}
+
+async function createDatabase(port) {
+    await runProcess(
+        getPostgresBin("createdb"),
+        [
+            "-h",
+            "127.0.0.1",
+            "-p",
+            String(port),
+            "-U",
+            "workflow_app",
+            "workflow_engine"
+        ]
+    );
+}
+
+async function ensureDatabaseExists(port) {
+    let output = "";
+
+    await new Promise((resolve, reject) => {
+        const child = spawn(
+            getPostgresBin("psql"),
+            [
+                "-h",
+                "127.0.0.1",
+                "-p",
+                String(port),
+                "-U",
+                "workflow_app",
+                "-d",
+                "postgres",
+                "-tAc",
+                "SELECT 1 FROM pg_database WHERE datname='workflow_engine'"
+            ],
+            {
+                windowsHide: true
+            }
+        );
+
+        job.addProcess(child.pid);
+
+        child.stdout.on("data", data => {
+            output += data.toString();
+        });
+
+        let stderr = "";
+
+        child.stderr.on("data", data => {
+            stderr += data.toString();
+        });
+
+        child.on("error", reject);
+
+        child.on("exit", code => {
+            if (code === 0) {
+                resolve();
+            } else {
+                reject(new Error(`Failed to check database existence\n${stderr}`));
+            }
+        });
+    });
+
+    if (output.trim() === "1") {
+        return;
+    }
+
+    await createDatabase(port);
 }
 
 function runProcess(executable, args, options = {}) {
@@ -59,6 +152,14 @@ function runProcess(executable, args, options = {}) {
                 ...options
             }
         );
+
+        try {
+            job.addProcess(child.pid);
+        } catch (error) {
+            child.kill();
+            reject(error);
+            return;
+        }
 
         let stderr = "";
 
@@ -83,25 +184,71 @@ function runProcess(executable, args, options = {}) {
 async function startPostgres(dataDir, port) {
     const logFile = path.join(app.getPath("userData"), "postgres.log");
 
-    await runProcess(
-        getPostgresBin("pg_ctl"),
-        [
-            "start",
-            "-D",
-            dataDir,
-            "-l",
-            logFile,
-            "-o",
-            `-p ${port} -h 127.0.0.1`,
-            "-w"
-        ]
-    );
+    await new Promise((resolve, reject) => {
+        const postgresProcess = spawn(
+            getPostgresBin("pg_ctl"),
+            [
+                "start",
+                "-D",
+                dataDir,
+                "-l",
+                logFile,
+                "-o",
+                `-p ${port} -h 127.0.0.1`,
+                "-w"
+            ],
+            {
+                windowsHide: true
+            }
+        );
+
+        try {
+            job.addProcess(postgresProcess.pid);
+        } catch (error) {
+            postgresProcess.kill();
+            reject(error);
+            return;
+        }
+
+        let stderr = "";
+
+        if (postgresProcess.stderr) {
+            postgresProcess.stderr.on("data", data => {
+                stderr += data.toString();
+            });
+        }
+
+        postgresProcess.on("error", reject);
+
+        postgresProcess.on("exit", code => {
+            if (code === 0) {
+                resolve();
+            } else {
+                reject(new Error(`PostgreSQL failed to start. pg_ctl exited with code ${code}\n${stderr}`));
+            }
+        });
+    });
 
     postgresStarted = true;
     postgresDataDirectory = dataDir;
 }
 
-function startBackend(databasePort) {
+async function startPostgresOnAvailablePort(dataDir) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const port = await findAvailablePort();
+
+        try {
+            await startPostgres(dataDir, port);
+            return port;
+        } catch (error) {
+            if (attempt === 4) {
+                throw error;
+            }
+        }
+    }
+}
+
+function startBackend(databasePort, backendPort) {
     backendProcess = spawn(
         getJavaPath(),
         [
@@ -113,13 +260,15 @@ function startBackend(databasePort) {
             env: {
                 ...process.env,
                 SERVER_ADDRESS: "127.0.0.1",
-                SERVER_PORT: "8080",
+                SERVER_PORT: String(backendPort),
                 SPRING_DATASOURCE_URL: `jdbc:postgresql://127.0.0.1:${databasePort}/workflow_engine`,
                 SPRING_DATASOURCE_USERNAME: "workflow_app",
                 SPRING_DATASOURCE_PASSWORD: "workflow_dev_password"
             }
         }
     );
+
+    job.addProcess(backendProcess.pid);
 
     backendProcess.on("exit", code => {
         console.log(`Spring Boot exited with code ${code}`);
@@ -136,10 +285,20 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function waitForBackend() {
-    while (true) {
+async function waitForBackend(backendPort, timeoutMs = 30000) {
+    const deadline = Date.now() + timeoutMs;
+
+    while (Date.now() < deadline) {
+        if (!(backendProcess)) {
+            throw new Error("Spring Boot terminated before becoming ready.");
+        }
+
+        if (backendProcess.exitCode !== null) {
+            throw new Error(`Spring Boot terminated with exit code ${backendProcess.exitCode}.`);
+        }
+
         try {
-            const response = await fetch("http://127.0.0.1:8080/");
+            const response = await fetch(`http://127.0.0.1:${backendPort}/`);
 
             if (response.ok) {
                 return;
@@ -150,20 +309,27 @@ async function waitForBackend() {
 
         await sleep(500);
     }
+
+    throw new Error("Spring Boot did not start within 30 seconds.");
 }
 
-async function startApplication(){
+async function startApplication() {
     const dataDir = getDatabaseDirectory();
-    const databasePort = 5433;
 
     await initializePostgres(dataDir);
-    await startPostgres(dataDir, databasePort);
-    startBackend(databasePort);
-    await waitForBackend();
-    createWindow();
+
+    const databasePort = await startPostgresOnAvailablePort(dataDir);
+
+    await ensureDatabaseExists(databasePort);
+
+    const backendPort = await findAvailablePort();
+
+    startBackend(databasePort, backendPort);
+    await waitForBackend(backendPort);
+    createWindow(backendPort);
 }
 
-function createWindow() {
+function createWindow(backendPort) {
     const win = new BrowserWindow(
         {
             width: 1400,
@@ -175,7 +341,7 @@ function createWindow() {
         }
     );
 
-    win.loadURL("http://127.0.0.1:8080/");
+    win.loadURL(`http://127.0.0.1:${backendPort}/`);
 }
 
 async function stopBackend() {
