@@ -1,529 +1,389 @@
 # Workflow Engine
 
-A Java workflow orchestration engine that loads workflow definitions from JSON, compiles their dependency graph, and executes tasks asynchronously.
+A workflow engine and visual editor for building, validating, and executing dependency-based workflows.
 
-The engine supports task dependencies, parallel execution, retries, task attempts, leases, and recovery of expired attempts.
+The project includes a Java workflow engine, a React-based workflow editor and execution viewer, and an Electron desktop build that packages the application for local use.
 
-The project demonstrates:
+Workflows are built as directed graphs of tasks. Tasks can consume outputs from earlier tasks, run conditionally, retry after failures, and are scheduled for execution as their dependencies become satisfied. The project includes a visual workflow editor, execution monitoring, persistent run state, and a Java workflow engine separated from the web application.
 
-- Workflow definitions loaded from JSON
-- Workflow compilation and dependency validation
-- Dependency-aware task scheduling
-- Parallel execution of independent tasks
-- PostgreSQL database persistence
-- Task outputs referenced by downstream tasks
-- Retry policies and delayed retries
-- Conditional tasks
-- Task attempts and attempt history
-- Attempt leases and recovery of expired attempts
-- Heartbeat service that renews attempt leases
-- Workflow and task execution state
-- Spring boot REST API
-- A TypeScript/React frontend
-- A drag and drop workflow editor
+![Alt text](images/full-screen-workflow-page.png)
 
----
+## Features
 
-## Project Structure
+- **Persistent workflow scheduling and dispatch** — the scheduler advances workflows from persisted state, promotes retries, evaluates completed dependencies, claims ready task attempts, and dispatches work subject to worker capacity.
+- **Workflow compilation and validation** — workflow definitions are validated before execution, including task types, inputs, dependencies, output references, conditions, retry policies, and cyclic dependencies.
+- **Task output references and inferred dependencies** — task inputs and conditions can reference outputs from other tasks; those references are compiled and automatically incorporated into the workflow's dependency graph.
+- **Retries and failure classification** — failed executions are tracked as individual attempts, with configurable retry strategies and task-specific classification of retryable and non-retryable failures.
+- **Lease-based execution and recovery** — workers use leases and heartbeats while executing tasks. Expired attempts and interrupted successor processing can be recovered, and unfinished workflows are resumed when the application starts.
+- **Conditional execution** — tasks can run or be skipped based on runtime values, including outputs produced by earlier tasks in the workflow.
+- **Visual workflow editor and run viewer** — create dependency graphs interactively, configure task inputs and conditions, inspect inferred dependencies, compile workflows, and visualize the state of tasks during execution.
+- **REST API for workflow management and execution** — the Spring backend exposes endpoints used by the frontend to create and compile workflow definitions, start and inspect workflow runs, and control execution.
+- **Extensible task types** — task types define their own schemas, compilation behavior, input/output mapping, execution logic, and failure classification through a registry-based system.
 
-```text
-src/
-    main/
-        java/
-            engine/
-                WorkflowEngine.java
-                WorkflowEngineBuilder.java
-                WorkflowEngineCloseables.java
-                cli/
-                    Main.java
-                workflow/
-                    TaskDefinition.java
-                    Dependency.java
-                    WorkflowDefinition.java
-                task/
-                    tasks/
-                        DefaultTaskRegistryCreator.java
-                        Built in task-specific classes
-                    ConditionOperator.java
-                    TaskCondition.java
-                    TaskRegistry.java
-                    TaskRegistryBuilder.java
-                    TaskType.java
-                    TaskTypeRegistration.java
-                policy/
-                    RetryPolicy.java
-                    RetryStrategy.java
-                    RetryDelayCalculator.java
-                    TaskLeasePolicy.java
-                    FixedDurationTaskLeasePolicy.java
-                io/
-                    WorkflowJsonLoader.java
-                    TaskTypeJson.java
-                    RetryPolicyJson.java
-                    TaskJson.java
-                    DependencyJson.java
-                    WorkflowJson.java
-                    TaskConditionJson.java
-                state/
-                    ExecutionStateManager.java
-                    CompiledWorkflowSnapshot.java
-                    WorkflowRunSnapshot.java
-                    TaskRunSnapshot.java
-                    TaskAttemptSnapsht.java
-                    TaskAttemptSnapshotResult.java
-                    WorkflowRunStatus.java
-                    TaskRunStatus.java
-                    TaskAttemptStatus.java
-                    ExpiredAttemptResult.java
-                    TaskClaimRequest.java
-                    WorkflowHashKey.java
-                    database/
-                        DatabaseExecutionStateManager.java
-                        CompiledValueJsonConverter.java
-                        ExecutionStateStorageException.java
-                        IllegalStorageResultException.java
-                        json/
-                            JSON persistence models
-                    memory/
-                        InMemoryExecutionStateManager.java
-                        StoredCompiledWorkflow.java
-                        MutableWorkflowRun.java
-                        MutableTaskRun.java
-                        MutableTaskAttempt.java
-                        TaskRunKey.java
-                        RetryWaitEntry.java
-                        AttemptLeaseExpirationEntry.java
-                        SuccessorProcessingLeaseExpirationEntry.java
-                resolution/
-                    TaskInputResolver.java
-                    TaskOutputProvider.java
-                hash/
-                    CompiledWorkflowHasher
-                    HashWriter
-                    HashFormat
-                values/
-                    ImmutableValues.java
-                graph/
-                    TopologicalSorter.java
-                compilation/
-                    WorkflowCompiler.java
-                    CompiledWorkflow.java
-                    WorkflowCompilationException.java
-                    TaskInputCompiler.java
-                    DefaultTaskInputCompiler.java
-                    TaskCompilationContext.java
-                    CompiledTask.java
-                    CompiledTaskInput.java
-                    ValueCompiler.java
-                    ReferenceCollector.java
-                    OutputReference.java
-                    CompiledTaskCondition.java
-                    CompiledConditionValue.java
-                    TaskConditionCompiler.java
-                    value/
-                        ValueSchema
-                        AnySchema
-                        BooleanSchema
-                        IntegerSchema
-                        NumberSchema
-                        StringSchema
-                        ListSchema
-                        ObjectSchema
-                        CompiledValue
-                        LiteralValue
-                        ListValue
-                        ObjectValue
-                        OutputReferenceValue
-                        TemplateValue
-                        TemplatePart
-                        StringTemplatePart
-                        OutputReferenceTemplatePart
-                execution/
-                    TaskScheduler.java
-                    TaskDispatcher.java
-                    TaskWorker.java
-                    AttemptHeartbeatService.java
-                    WorkflowWakeUpService.java
-                    WorkflowAdvanceDispatcher.java
-                    AttemptLeaseController.java
-                    WorkflowStatus.java
-                    WorkflowExecutionException.java
-                    TaskExecutor.java
-                    TaskExecutionContext.java
-                    TaskExecutionResult.java
-                    TaskAttemptExecutor.java
-                    TaskAttemptResult.java
-                    TaskInputMapper.java
-                    TaskOutputMapper.java
-                    TaskStatus.java
-                    ValueValidator.java
-                    WorkflowStatus.java
-                    TaskFailureClassifier.java
-                    DefaultTaskFailureClassifier.java
-                    TaskFailure.java
-                    TaskFailurePhase.java
-                    TaskFailureType.java
-                    AttemptLeaseFinalResult.java
-                    DependencyEvalutation.java
-                    DependencyDecision.java
-                    Retryability.java
-                    TaskAttemptExecutionResult.java
-                    SuccessTaskAttemptExecutionResult.java
-                    FailureTaskAttemptExecutionResult.java
-                    TransitionsAttemptResult.java
-                    WorkflowCompletionResult.java
-                    ConditionEvaluator.java
-                    TaskSkipType.java
-                    
-            resources/
-                db/
-                    migration/
-                        V1__create_execution_state.sql
-                        V2__create_execution_state_indexes.sql
-    test/
-        engine/
-            compilation/
-            execution/
-            graph/
-            policy/
-            resolution/
-            state/
-            task/
-            workflow/
-```
+## Workflow Editor
 
----
+The web UI provides a graph-based editor for creating workflow definitions.
 
-## Requirements
+Tasks can be dragged from the task palette onto the graph. Connecting two tasks creates a dependency between them. Each task can then be configured individually.
 
- - Java 17 or later
- - Maven
+The editor supports:
 
-## Dependencies
+- task creation, deletion, renaming, and positioning
+- dependency creation through graph edges
+- task-specific configuration
+- retry policies
+- task conditions
+- references to outputs from other tasks
+- saving workflow definitions
+- compiling a saved workflow
 
- - Jackson
- - JUnit
- - Mockito
+Output references also create dependencies where necessary. This allows data flow between tasks to be represented as part of the workflow graph rather than handled manually during execution.
 
----
+![Alt text](images/task-settings-config.png) ![Alt text](images/task-settings-retry-policy.png) ![Alt text](images/task-settings-condition.png)
 
-## Workflow Model
+## Compilation
 
-## Execution Model
+Workflow definitions are compiled before they can be executed.
 
-A workflow is compiled into a dependency graph and then scheduled for execution.
+Compilation validates the workflow and produces a `CompiledWorkflow` containing the information needed by the execution engine, including:
 
-Each task has a task run, which may contain one or more task attempts.
+- compiled task inputs
+- validated task types and versions
+- dependencies
+- predecessor and successor relationships
+- root tasks
+- topological ordering
+- retry policies
+- compiled task conditions
+- task output references
 
-A task attempt can:
+The compiler rejects invalid definitions such as:
 
-- succeed
-- fail
-- be retried
-- expire its lease and be recovered
+- missing or duplicate task IDs
+- unknown task types or versions
+- references to nonexistent tasks
+- self-dependencies
+- invalid retry policies
+- invalid task inputs
+- invalid output references
+- cyclic dependency graphs
 
-Independent tasks can execute concurrently.
+Separating compilation from execution means structural and configuration errors can be caught before a workflow run starts.
 
-Retryable failures place a task into a retry wait state until its next eligible attempt.
+## Execution Engine
 
----
+A workflow run is advanced from persistent state rather than executed as a single in-memory sequence.
 
-## Getting Started
+The scheduler repeatedly examines the current state of the workflow and determines which transitions are valid. It initializes root tasks, evaluates completed dependencies, promotes eligible retries, skips tasks whose conditions fail, claims ready task attempts, and determines when the workflow has reached a terminal state.
 
-### 1. Clone the repository
+Execution is split between scheduling and dispatch:
 
-```bash
-git clone <https://github.com/orlemley/workflow-engine>
-cd workflow-engine
-```
+- the **scheduler** decides what work is eligible to run
+- the **task dispatcher** controls available worker capacity and submits claimed attempts for execution
+- **task workers** execute individual attempts and report their results back into persistent state
+- completion, failure, retry timing, and recovered work can trigger another workflow advancement
 
-### 2. Build the project
+This allows the workflow to progress incrementally as its persisted state changes instead of depending on one long-running execution loop.
 
-This project uses Maven. From the project root, run:
+### Scheduling and dispatch
 
-```bash
-mvn clean package
-```
+When a task becomes ready, the scheduler first reserves worker capacity through the task dispatcher.
 
-### 3. Run a workflow
+If capacity is available, the scheduler claims a new attempt for the task and assigns it to a worker. The dispatcher then submits that attempt for execution.
 
-To validate and run a workflow:
+If all workers are busy, the workflow is left waiting instead of claiming work that cannot immediately execute. When capacity becomes available again, the dispatcher requests another advancement of the waiting workflow.
 
-```bash
-java -jar target/workflow-engine.jar --run <your-workflow-path>.json
-```
+After an attempt finishes, its worker capacity is released and the workflow is advanced again so the scheduler can process the result and determine what should happen next.
 
-To validate a workflow without running it:
-```bash
-java -jar target/workflow-engine.jar --validate <your-workflow-path>.json
-```
+Workflow advancement requests are coalesced per workflow run so multiple events do not cause competing scheduler loops to advance the same workflow simultaneously.
 
----
+### Dependency processing and conditions
 
-## Example Workflow JSON
+When a task reaches a terminal state, the scheduler evaluates the tasks that depend on it.
 
-```text
-{
-  "id": "write-file-example",
-  "tasks": [
-    {
-      "id": "task-1",
-      "type": {
-        "name": "print.message",
-        "version": 1
-      },
-      "config": {
-        "message": "Starting workflow"
-      }
-    },
-    {
-      "id": "task-2",
-      "type": {
-        "name": "file.write",
-        "version": 1
-      },
-      "retryPolicy": {
-        "strategy": "fixed-delay",
-        "maxAttempts": 3,
-        "initialDelayMs": 0
-      },
-      "config": {
-        "path": "folder/file.txt",
-        "text": "Write file example text",
-        "mode": "write"
-      }
-    },
-    {
-      "id": "task-3",
-      "type": {
-        "name": "print.message",
-        "version": 1
-      },
-      "config": {
-        "message": "Workflow finished"
-      }
-    }
-  ],
-  "dependencies": [
-    {
-      "from": "task-1",
-      "to": "task-2"
-    },
-    {
-      "from": "task-2",
-      "to": "task-3"
-    }
-  ]
-}
-```
+For each successor, the scheduler examines the states of its predecessors and determines whether the task should:
 
----
+- become ready for execution
+- remain blocked while other predecessors finish
+- be skipped
+- fail because a required predecessor failed
+
+Task conditions are evaluated at this stage and can use compiled runtime values, including outputs produced by earlier tasks.
+
+Tasks can also be configured to allow skipped predecessors when that behavior is valid for the workflow.
+
+### Task runs and attempts
+
+The engine tracks the logical state of a task separately from the individual attempts used to execute it.
+
+A task run represents one task within a workflow run. Each execution or retry is stored as a separate task attempt.
+
+This allows the engine to preserve attempt history while still treating multiple retries as one logical task in the workflow.
+
+### Retries
+
+Each task can define a retry policy containing:
+
+- retry strategy
+- maximum number of attempts
+- initial retry delay
+
+Task implementations classify failures so the engine can distinguish retryable failures from permanent failures.
+
+When an attempt fails with a retryable error and attempts remain, the task enters a retry-waiting state rather than immediately creating another attempt. The scheduler promotes the task once its retry time becomes eligible, at which point a new attempt can be claimed and dispatched.
+
+If the retry limit is exhausted or the failure is classified as non-retryable, the task transitions to a permanent failure state.
+
+### Leases and heartbeats
+
+Claimed task attempts use leases so the engine can distinguish active execution from abandoned work.
+
+While a worker is executing an attempt, it periodically sends heartbeats that extend the attempt's lease.
+
+If heartbeats stop and the lease expires, the scheduler can detect that the attempt is no longer being actively processed. The engine can then recover the task instead of leaving the workflow permanently blocked by an abandoned attempt.
+
+Lease recovery is bounded so repeatedly abandoned work eventually transitions to a permanent failure instead of being recovered indefinitely.
+
+### Successor-processing recovery
+
+The engine also protects scheduler-side dependency processing with leases.
+
+When the scheduler begins processing the successors of a completed task, that processing is claimed temporarily. If the scheduler is interrupted before successor processing finishes, the claim can expire and a later workflow advancement can recover and continue the work.
+
+This prevents a completed task from leaving its downstream tasks permanently unprocessed because the application stopped during dependency propagation.
+
+### Workflow recovery
+
+Workflow state is persisted throughout execution.
+
+When the application starts, unfinished workflow runs can be discovered and advanced again from their stored state. The scheduler can recover expired task attempts, resume incomplete successor processing, promote retries whose delays have elapsed, and continue scheduling work that is ready to run.
+
+Because execution decisions are derived from persisted state, a workflow does not depend on the lifetime of the process that originally started it.
+
+
 
 ## Built-in Task Types
 
-`print.message`
+The default task registry currently includes:
 
-Prints a message.
+| Task type | Purpose |
+| --- | --- |
+| `http.request` | Send an HTTP request |
+| `file.read` | Read data from a file |
+| `file.write` | Write data to a file |
+| `json.create` | Build JSON data |
+| `json.extract` | Extract data from JSON |
+| `print.message` | Print a message |
 
-Required config:
+Each task type is registered with its own input and output schemas, input compiler, runtime executor, mappers, and failure classification behavior.
 
-```text
-{
-    "message": "Example message"
-}
-```
+The task registry is designed so additional task types can be added without changing the core workflow scheduler.
 
-`file.write`
+## Workflow Runs
 
-Writes text to a file at a configured path. Can use "write" or "append" mode.
+Compiled workflows can be started as workflow runs through the application.
 
-Required config:
+The run view displays the compiled dependency graph alongside the current state of each task. Individual task details can be inspected to see execution state and failure information.
 
-```text
-{
-    "path": "folder/path",
-    "text": "text to write",
-    "mode": "append"
-}
-```
+Runs can also be cancelled through the API/UI.
 
-`file.read`
+![Alt Image](images/ran-workflow-run.png) ![Alt Image](images/failed-task-run-details.png)
+## Architecture
 
-Reads text from a file at a configured path.
-
-Required config:
+The project separates workflow definition, compilation, scheduling, execution, persistence, and presentation.
 
 ```text
-{
-    "path": "folder/path"
-}
+                         ┌──────────────────────┐
+                         │   React Web Client   │
+                         │ Editor / Run Viewer  │
+                         └──────────┬───────────┘
+                                    │
+                                 REST API
+                                    │
+                         ┌──────────▼───────────┐
+                         │ Spring Web Application│
+                         └──────────┬───────────┘
+                                    │
+                    ┌───────────────┴───────────────┐
+                    │                               │
+                    ▼                               ▼
+           Workflow Compiler                 Workflow Runs
+                    │                               │
+                    ▼                               ▼
+           Compiled Workflow          Workflow Advance Dispatcher
+                                                    │
+                                                    ▼
+                                             Task Scheduler
+                                        ┌───────────┼───────────┐
+                                        │           │           │
+                                        │           │           │
+                                        ▼           ▼           ▼
+                                  Persisted    Retry / Lease   Ready Work
+                                    State        Timing
+                                        │                       │
+                                        │                       ▼
+                                        │                Task Dispatcher
+                                        │                       │
+                                        │                Worker Capacity
+                                        │                       │
+                                        │                       ▼
+                                        │                  Task Workers
+                                        │                       │
+                                        │              result / heartbeat
+                                        │                       │
+                                        └───────────────┬───────┘
+                                                        │
+                                                        ▼
+                                                   PostgreSQL
+
+                         task completion / capacity / timers
+                                      │
+                                      └──────► request workflow advance
 ```
 
-`http.request`
+The execution engine is event-driven around workflow advancement. Task completion, available worker capacity, retry timing, lease expiration, and recovery can all cause a workflow to be advanced again.
 
-Makes an http request and outputs the response.
+The scheduler derives the next valid transitions from persistent state, while the dispatcher limits concurrent execution and assigns claimed task attempts to workers.
 
-Required config:
+The core engine is implemented separately from the web layer. Execution state is accessed through an `ExecutionStateManager` abstraction, with both database-backed and in-memory implementations in the codebase.
+
+## Frontend
+
+The frontend is built with React and TypeScript.
+
+[React Flow / XYFlow](https://reactflow.dev/) is used for the interactive workflow graph. Workflow execution graphs are automatically arranged using ELK before being rendered.
+
+The frontend includes pages for:
+
+- workflow definitions
+- workflow editing
+- compiled workflows
+- workflow runs
+- individual run inspection
+
+## Backend
+
+The backend is written in Java and exposes the workflow system through a Spring web application.
+
+The backend is divided into several major areas:
 
 ```text
-{
-    "method": "get",
-    "url": "https://example.com",
-    "headers": optional map,
-    "body": optional string,
-    "timeoutMs": 10000
-}
+workflow.engine.compilation   Workflow validation and compilation
+workflow.engine.execution     Scheduling, workers, attempts, retries, and recovery
+workflow.engine.state         Execution-state abstraction
+workflow.engine.state.database
+                              PostgreSQL-backed execution state
+workflow.engine.state.memory  In-memory execution state
+workflow.engine.task          Task type registration and interfaces
+workflow.engine.task.tasks    Built-in task implementations
+workflow.engine.workflow      Workflow definition model
+workflow.web                  REST API, services, persistence, and DTOs
 ```
 
-`json.extract`
+Database schema changes are managed through versioned migrations.
 
-Gets the value associated with a path from a JSON string.
+## Tech Stack
 
-Required config:
+**Backend**
+
+- Java
+- Spring
+- PostgreSQL
+- Jackson
+- Flyway database migrations
+
+**Frontend**
+
+- React
+- TypeScript
+- React Flow / XYFlow
+- ELK graph layout
+
+**Desktop Packaging**
+
+- Electron
+
+## Running the Application
+
+### Desktop Release
+
+The easiest way to run the application is through the packaged Electron release.
+
+The desktop build includes the Java runtime and PostgreSQL components required by the application, so they do not need to be installed separately.
+
+**[Download the latest release](https://github.com/orlemley/workflow-engine/releases/latest)**
+
+### Running from Source
+
+To run the frontend and backend separately for development, install:
+
+- Java
+- Maven
+- Node.js
+- npm
+- PostgreSQL
+
+The database connection can be configured using:
 
 ```text
-{
-    "json": "\"values\": {\"text\": \"example text\"}",
-    "path": "values.text"
-}
+WORKFLOW_DB_URL
+WORKFLOW_DB_USER
+WORKFLOW_DB_PASSWORD
 ```
 
-`json.extract`
-
-Turns a value into a JSON string.
-
-Required config:
+By default, the backend expects PostgreSQL at:
 
 ```text
-{
-    "value": {
-        text: "example text",
-        example_data: {
-            numbers: [1, 2, 3],
-            message: "task-1 returned {{task-1.body}}"
-        }
-    }
-}
+jdbc:postgresql://localhost:5433/workflow_engine
 ```
 
----
+### Start the backend
 
-## Retry Policies
-
-## Retry Policies
-
-Tasks can optionally define a retry policy.
-
-Supported strategies:
-
-- `none`
-- `fixed-delay`
-- `exponential-backoff`
-
-Retryable failures create a new task attempt after the configured delay, up to the maximum number of attempts.
-
-Example:
-
-Example:
-
-```text
-"retryPolicy": {
-  "strategy": "fixed-delay",
-  "maxAttempts": 3,
-  "initialDelayMs": 1000
-}
-```
-
----
-
-## Attempt Recovery
-
-Task attempts are assigned a lease while running.
-
-A heartbeat service is supposed to keep these leases alive as long as a worker is running, but if an attempt's lease expires before it completes, the engine can recover the attempt and create a new attempt according to the task's retry policy.
-
----
-
-## Using Outputs at Runtime
-
-Task config fields can include the outputs of previous tasks in the same workflow.
-
-To put a previous task's output into a config field, use {{<task-id>.<output-name>}} inside a string.
-
-Example:
-
-```text
-config: {
-    "path": "{{task-2.path}}",
-    "text": "Task 1's output was {{task-1.text}}"
-}
-```
-
----
-
-## Task Conditions
-
-Tasks can include conditions.
-
-Conditions can include both literal values and output references
-
-Here is an example of a condition:
-
-```text
-condition: {
-    "left": "{{task-1.text}}",
-    "operator": "equals",
-    "right": "success"
-}
-```
-
-Here is a list of the operators included in this workflow engine:
-
-`equals`/`=`  
-`not-equals`/`!=`  
-`greater-than`/`>`  
-`greater-than-equal`/`>=`  
-`less-than`/`<`  
-`less-than-equal`/`<=`  
-
-Tasks can also include a field called allowSkipped.
-
-This field decides whether a task should still be run if it has predecessors who were skipped due to not meeting their conditions.
-
-Even if this field is marked `true`, failed predecessors will still prevent the task from running, and the task will also not run if it has no succeeded predecessors.
-
-This field is marked `false` by default unless entered in JSON.
-
----
-
-## Running Tests
+From the backend project directory:
 
 ```bash
-mvn test
+mvn spring-boot:run
 ```
 
-## Current Status
+The backend runs at:
 
-This is an early-stage workflow engine project focused on demonstrating the core concepts of a workflow orchestration engine.
+```text
+http://localhost:8080
+```
 
-Version 0.9 includes:
+### Start the frontend
 
-- TypeScript/React frontend
-- Drag-and-drop workflow editor
-- Workflow resumability
-- Dependency-aware scheduling
-- Parallel task execution
-- Database persistence of workflow state
-- Task retries
-- Conditional tasks
-- Task attempt history
-- Attempt leases and recovery
-- Workflow/task execution state
-- JSON workflow loading
-- CLI execution
+From the frontend project directory:
 
-Planned improvements may include:
+```bash
+npm install
+npm run dev
+```
 
- - More built-in task types
- - Packaged Desktop App
- - Ability to create and use task plugins
+Then open:
+
+```text
+http://localhost:5173
+```
+
+## Example Workflow
+
+An example workflow could:
+
+1. send an HTTP request,
+2. pass the response to a JSON extraction task,
+3. reference the extracted value from another task,
+4. conditionally run a later task based on that value, and
+5. retry an operation if it encounters a retryable failure.
+
+This demonstrates both dependency ordering and data passing between otherwise independent task implementations.
+
+## Project Status
+
+This project is currently in development and I plan to add more features.
+
+Current areas for further development include:
+
+- More task types
+- Support for workers on remote servers/machines
+- Fine-tuning of run cancellation, scheduling, and task inputs

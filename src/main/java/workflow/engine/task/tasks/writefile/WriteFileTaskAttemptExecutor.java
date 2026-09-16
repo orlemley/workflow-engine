@@ -8,6 +8,7 @@ import java.io.IOException;
 import workflow.engine.execution.TaskAttemptExecutor;
 import workflow.engine.execution.TaskAttemptResult;
 import workflow.engine.execution.TaskExecutionContext;
+import workflow.engine.task.tasks.NonRetryableTaskException;
 import workflow.engine.task.tasks.WriteMode;
 
 public class WriteFileTaskAttemptExecutor implements TaskAttemptExecutor<WriteFileTaskInput, WriteFileTaskOutput> {
@@ -30,7 +31,12 @@ public class WriteFileTaskAttemptExecutor implements TaskAttemptExecutor<WriteFi
                     Files.writeString(path, text);
                     break;
                 case APPEND:
-                    Files.writeString(path, text, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    if (!(taskExecutionContext.getAttemptNumber() > 1)) {
+                        Files.writeString(path, text, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    } else {
+                        throw new NonRetryableTaskException("file.write task in APPEND mode cannot be safely executed more than once");
+                    }
+
                     break;
                 default:
                     throw new IllegalArgumentException("Input 'mode' has invalid value: " + mode);

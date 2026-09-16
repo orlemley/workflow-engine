@@ -34,6 +34,9 @@ public class HttpRequestTaskAttemptExecutor implements TaskAttemptExecutor<HttpR
                 builder.header(header.getKey(), header.getValue());
             }
 
+            // This will overwrite user provided Idempotency-Key headers
+            builder.setHeader("Idempotency-Key", context.getIdempotencyKey());
+
             HttpRequest.BodyPublisher bodyPublisher = input.getBody() == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(input.getBody());
 
             builder.method(input.getMethod().name(), bodyPublisher);

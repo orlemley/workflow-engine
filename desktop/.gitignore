@@ -1,0 +1,5 @@
+resources/java/*
+!resources/java/.gitkeep
+
+resources/postgresql/*
+!resources/postgresql/.gitkeep

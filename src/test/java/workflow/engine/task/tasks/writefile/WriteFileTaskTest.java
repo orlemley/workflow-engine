@@ -37,7 +37,7 @@ class WriteFileTaskTest {
         WriteFileTaskAttemptExecutor executor = new WriteFileTaskAttemptExecutor();
 
         TaskAttemptResult<WriteFileTaskOutput> taskAttemptResult1 = executor.execute(new WriteFileTaskInput(path, "é", WriteMode.WRITE), new TaskExecutionContext("workflow-run-1", "task-1", "attempt-1", 1, "workflow-run-1:task-1"));
-        TaskAttemptResult<WriteFileTaskOutput> taskAttemptResult2 = executor.execute(new WriteFileTaskInput(path, "é", WriteMode.APPEND), new TaskExecutionContext("workflow-run-1", "task-1", "attempt-1", 2, "workflow-run-1:task-1"));
+        TaskAttemptResult<WriteFileTaskOutput> taskAttemptResult2 = executor.execute(new WriteFileTaskInput(path, "é", WriteMode.APPEND), new TaskExecutionContext("workflow-run-1", "task-2", "attempt-1", 1, "workflow-run-1:task-2"));
 
         WriteFileTaskOutput output1 = taskAttemptResult1.getOutput();
         WriteFileTaskOutput output2 = taskAttemptResult2.getOutput();

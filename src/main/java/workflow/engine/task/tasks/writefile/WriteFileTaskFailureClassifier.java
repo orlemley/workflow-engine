@@ -5,6 +5,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystemException;
 
 import workflow.engine.execution.*;
+import workflow.engine.task.tasks.NonRetryableTaskException;
 
 public class WriteFileTaskFailureClassifier implements TaskFailureClassifier<WriteFileTaskInput> {
     @Override
@@ -14,7 +15,17 @@ public class WriteFileTaskFailureClassifier implements TaskFailureClassifier<Wri
                 "mode", input.getMode().name()
         );
 
-        if (error instanceof AccessDeniedException) {
+        if (error instanceof NonRetryableTaskException) {
+            return new TaskFailure(
+                    TaskFailureType.TASK,
+                    TaskFailurePhase.TASK_EXECUTION,
+                    Retryability.NON_RETRYABLE,
+                    "WRITE_FILE_IDEMPOTENCY_ERROR",
+                    error.getMessage(),
+                    error.getClass().getName(),
+                    Map.of()
+            );
+        } else if (error instanceof AccessDeniedException) {
             return new TaskFailure(
                     TaskFailureType.TASK,
                     TaskFailurePhase.TASK_EXECUTION,
