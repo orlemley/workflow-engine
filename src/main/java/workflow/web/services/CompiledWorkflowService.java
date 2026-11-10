@@ -32,6 +32,7 @@ public class CompiledWorkflowService {
         this.workflowEngine = workflowEngine;
         this.compiledWorkflowMapper = compiledWorkflowMapper;
     }
+
     public CompiledWorkflowResponse getCompiledWorkflow(String compiledWorkflowId) {
         CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(compiledWorkflowId);
 
