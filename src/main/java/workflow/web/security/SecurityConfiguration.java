@@ -18,7 +18,7 @@ public class SecurityConfiguration {
         httpSecurity.authorizeHttpRequests(requests -> requests
                 .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**")
                     .permitAll()
-                .requestMatchers("/api/**")
+                .requestMatchers("/api/**", "/workflows/**", "/compiled-workflows/**", "workflow-runs/**")
                     .authenticated()
                 .anyRequest()
                     .denyAll()

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import {apiFetch} from "../lib/api/wrapper.ts";
 
 type ResourceListProps<T> = {
     url: string;
@@ -21,7 +22,7 @@ function ResourceList<T>({url, getId, renderButton, onSelect, getSortTime}: Reso
             setError(null);
 
             try {
-                const response = await fetch(
+                const response = await apiFetch(
                     url,
                     {signal: controller.signal}
                 );

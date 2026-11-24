@@ -7,6 +7,7 @@ import CompiledWorkflowPage from "./pages/CompiledWorkflowPage.tsx";
 import WorkflowPageRoute from "./pages/WorkflowPageRoute.tsx";
 import WorkflowRunPageRoute from "./pages/WorkflowRunPageRoute.tsx";
 import HomePage from "./pages/HomePage.tsx";
+import {AuthProvider} from "./contexts/AuthProvider.tsx";
 
 function Sidebar() {
     const navigate = useNavigate();
@@ -61,53 +62,55 @@ function Sidebar() {
 
 function App() {
     return (
-        <div className="app">
-            <Sidebar></Sidebar>
+        <AuthProvider>
+            <div className="app">
+                <Sidebar></Sidebar>
 
-            <main className="content">
-                <Routes>
-                    <Route
-                        path="/"
-                        element={<HomePage />}
-                    />
+                <main className="content">
+                    <Routes>
+                        <Route
+                            path="/"
+                            element={<HomePage />}
+                        />
 
-                    <Route
-                        path="/workflows"
-                        element={<WorkflowsPage />}
-                    />
+                        <Route
+                            path="/workflows"
+                            element={<WorkflowsPage />}
+                        />
 
-                    <Route
-                        path="/workflows/new"
-                        element={<WorkflowPageRoute />}
-                    />
+                        <Route
+                            path="/workflows/new"
+                            element={<WorkflowPageRoute />}
+                        />
 
-                    <Route
-                        path="/workflows/:workflowId"
-                        element={<WorkflowPageRoute />}
-                    />
+                        <Route
+                            path="/workflows/:workflowId"
+                            element={<WorkflowPageRoute />}
+                        />
 
-                    <Route
-                        path="/compiled-workflows"
-                        element={<CompiledWorkflowsPage />}
-                    />
+                        <Route
+                            path="/compiled-workflows"
+                            element={<CompiledWorkflowsPage />}
+                        />
 
-                    <Route
-                        path="/compiled-workflows/:compiledWorkflowId"
-                        element={<CompiledWorkflowPage />}
-                    />
+                        <Route
+                            path="/compiled-workflows/:compiledWorkflowId"
+                            element={<CompiledWorkflowPage />}
+                        />
 
-                    <Route
-                        path="/workflow-runs"
-                        element={<WorkflowRunsPage />}
-                    />
+                        <Route
+                            path="/workflow-runs"
+                            element={<WorkflowRunsPage />}
+                        />
 
-                    <Route
-                        path="/workflow-runs/:workflowRunId"
-                        element={<WorkflowRunPageRoute />}
-                    />
-                </Routes>
-            </main>
-        </div>
+                        <Route
+                            path="/workflow-runs/:workflowRunId"
+                            element={<WorkflowRunPageRoute />}
+                        />
+                    </Routes>
+                </main>
+            </div>
+        </AuthProvider>
     );
 }
 

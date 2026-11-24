@@ -4,6 +4,7 @@ import type {CompiledWorkflowResponse} from "../types/compiledWorkflowResponse";
 import WorkflowExecutionGraph from "../components/WorkflowExecutionGraph";
 import type {StartWorkflowRunRequest} from "../types/startWorkflowRunRequest";
 import type {WorkflowRunResponse} from "../types/workflowRunResponse";
+import {apiFetch} from "../lib/api/wrapper.ts";
 
 // Structured slightly different from WorkflowPage
 // In workflow page, a missing workflow id doesn't cause everything to immediately not render
@@ -35,7 +36,7 @@ function CompiledWorkflowPage() {
 
         async function loadCompiledWorkflow() {
             try {
-                const response = await fetch(
+                const response = await apiFetch(
                     `/api/compiled-workflows/${encodeURIComponent(validatedCompiledWorkflowId)}`,
                     {signal: controller.signal}
                 );
@@ -79,7 +80,7 @@ function CompiledWorkflowPage() {
         setRunError(null);
 
         try {
-            const response = await fetch(
+            const response = await apiFetch(
                 "/api/workflow-runs",
                 {
                     method: "POST",

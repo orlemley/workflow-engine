@@ -6,6 +6,7 @@ import type {WorkflowRunResponse} from "../types/workflowRunResponse";
 import type {WorkflowRunStatus} from "../types/workflowRunStatus";
 import type {CompiledWorkflowResponse} from "../types/compiledWorkflowResponse";
 import type {CancelWorkflowRunRequest} from "../types/cancelWorkflowRunRequest";
+import {apiFetch} from "../lib/api/wrapper.ts";
 
 // Duration between front end refreshes of database workflow run state
 // In Milliseconds
@@ -54,7 +55,7 @@ function WorkflowRunPage() {
             let refreshAgain = true;
 
             try {
-                const response = await fetch(
+                const response = await apiFetch(
                     `/api/workflow-runs/${encodeURIComponent(validatedWorkflowRunId)}`,
                     {signal: controller.signal}
                 );
@@ -109,7 +110,7 @@ function WorkflowRunPage() {
 
         async function loadCompiledWorkflow() {
             try {
-                const response = await fetch(
+                const response = await apiFetch(
                     `/api/compiled-workflows/${encodeURIComponent(validatedCompiledWorkflowId)}`,
                     {signal: controller.signal}
                 );
@@ -155,7 +156,7 @@ function WorkflowRunPage() {
         setCancelMessage(null);
 
         try {
-            const response = await fetch(
+            const response = await apiFetch(
                 `/api/workflow-runs/${encodeURIComponent(workflowRunId)}/cancel`,
                 {
                     method: "POST",

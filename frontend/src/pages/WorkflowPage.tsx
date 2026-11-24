@@ -25,8 +25,9 @@ import type {CompiledWorkflowResponse} from "../types/compiledWorkflowResponse";
 import type {OutputReferenceDestination} from "../types/outputReferenceDestination.ts";
 import OutputReferencePicker from "../components/OutputReferencePicker.tsx";
 import {OutputReferenceCollector} from "../utils/outputReferenceCollector.ts";
-import {getApiError} from "../utils/errorHandling.ts";
+import {getApiErrorResponse} from "../utils/errorHandling.ts";
 import {validFormatIdentifier} from "../utils/identifiers.ts";
+import {apiFetch} from "../lib/api/wrapper.ts";
 
 const referenceCollector = new OutputReferenceCollector();
 
@@ -291,7 +292,7 @@ function WorkflowPage() {
                     throw new Error("Missing Workflow ID")
                 }
 
-                const response = await fetch(
+                const response = await apiFetch(
                     `/api/workflows/${encodeURIComponent(workflowId)}`,
                     {signal: controller.signal}
                 );
@@ -859,7 +860,7 @@ function WorkflowPage() {
         setSaving(true);
 
         try {
-            const response = await fetch(
+            const response = await apiFetch(
                 url,
                 {
                     method: method,
@@ -871,7 +872,7 @@ function WorkflowPage() {
             );
 
             if (!(response.ok)) {
-                const apiError = await getApiError(response);
+                const apiError = await getApiErrorResponse(response);
 
                 if (apiError?.code === "WORKFLOW_VERSION_CONFLICT") {
                     throw new Error("This workflow has changed since you loaded it. Reload it before saving again.");
@@ -925,7 +926,7 @@ function WorkflowPage() {
         setCompiling(true);
 
         try {
-            const response = await fetch(
+            const response = await apiFetch(
                 `/api/workflows/${encodeURIComponent(workflowId)}/compile`,
                 {
                     method: "POST",
@@ -941,7 +942,10 @@ function WorkflowPage() {
             );
 
             if (!(response.ok)) {
-                const apiError = await getApiError(response);
+                if (response.status === 401) {
+                    
+                }
+                const apiError = await getApiErrorResponse(response);
 
                 if (apiError?.code === "WORKFLOW_VERSION_CONFLICT") {
                     throw new Error("This workflow has changed since you loaded it. Reload it before compiling.");
