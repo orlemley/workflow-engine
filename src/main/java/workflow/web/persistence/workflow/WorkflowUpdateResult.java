@@ -1,4 +1,4 @@
-package workflow.web.persistence;
+package workflow.web.persistence.workflow;
 
 public class WorkflowUpdateResult {
     private final StoredWorkflowDefinition storedWorkflowDefinition;

@@ -1,9 +1,7 @@
-package workflow.web.persistence;
+package workflow.web.persistence.workflow;
 
 import workflow.web.dto.workflow.CreateWorkflowRequest;
 import workflow.web.dto.workflow.UpdateWorkflowRequest;
-import workflow.web.dto.workflow.WorkflowDefinitionDto;
-import workflow.web.dto.workflow.WorkflowLayoutDto;
 
 import java.util.List;
 import java.util.Optional;

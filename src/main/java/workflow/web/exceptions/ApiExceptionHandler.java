@@ -6,7 +6,7 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import workflow.web.persistence.WorkflowDefinitionStorageException;
+import workflow.web.persistence.workflow.WorkflowDefinitionStorageException;
 
 import java.util.HashMap;
 import java.util.Map;

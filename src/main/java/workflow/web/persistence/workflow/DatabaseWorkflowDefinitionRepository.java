@@ -1,4 +1,4 @@
-package workflow.web.persistence;
+package workflow.web.persistence.workflow;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

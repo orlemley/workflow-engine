@@ -11,10 +11,10 @@ import workflow.web.exceptions.WorkflowNotFoundException;
 import workflow.web.exceptions.WorkflowVersionConflictException;
 import workflow.web.mappers.CompiledWorkflowMapper;
 import workflow.web.mappers.WorkflowDefinitionMapper;
-import workflow.web.persistence.StoredWorkflowDefinition;
-import workflow.web.persistence.UpdateStatus;
-import workflow.web.persistence.WorkflowDefinitionRepository;
-import workflow.web.persistence.WorkflowUpdateResult;
+import workflow.web.persistence.workflow.StoredWorkflowDefinition;
+import workflow.web.persistence.workflow.UpdateStatus;
+import workflow.web.persistence.workflow.WorkflowDefinitionRepository;
+import workflow.web.persistence.workflow.WorkflowUpdateResult;
 
 import java.util.ArrayList;
 import java.util.List;

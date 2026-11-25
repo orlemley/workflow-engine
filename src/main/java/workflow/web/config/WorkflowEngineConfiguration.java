@@ -3,7 +3,6 @@ package workflow.web.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.scheduling.config.Task;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.WorkflowEngineBuilder;
 import workflow.engine.hash.CompiledWorkflowHasher;
@@ -12,8 +11,10 @@ import workflow.engine.state.database.CompiledValueJsonConverter;
 import workflow.engine.state.database.DatabaseExecutionStateManager;
 import workflow.engine.task.TaskRegistry;
 import workflow.engine.task.tasks.DefaultTaskRegistryCreator;
-import workflow.web.persistence.DatabaseWorkflowDefinitionRepository;
-import workflow.web.persistence.WorkflowDefinitionRepository;
+import workflow.web.persistence.user.DatabaseUserRepository;
+import workflow.web.persistence.user.UserRepository;
+import workflow.web.persistence.workflow.DatabaseWorkflowDefinitionRepository;
+import workflow.web.persistence.workflow.WorkflowDefinitionRepository;
 
 import javax.sql.DataSource;
 import java.time.Clock;
@@ -58,5 +59,10 @@ public class WorkflowEngineConfiguration {
     @Bean
     public WorkflowDefinitionRepository workflowDefinitionRepository(DataSource dataSource, ObjectMapper objectMapper, Clock clock) {
         return new DatabaseWorkflowDefinitionRepository(dataSource, objectMapper, clock);
+    }
+
+    @Bean
+    public UserRepository userRepository(DataSource dataSource) {
+        return new DatabaseUserRepository(dataSource);
     }
 }

@@ -1,0 +1,23 @@
+package workflow.web.security;
+
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.stereotype.Component;
+import workflow.web.persistence.user.User;
+import workflow.web.persistence.user.UserRepository;
+
+@Component
+public class CurrentUserProvider {
+    private final UserRepository userRepository;
+
+    public CurrentUserProvider(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
+
+    public User getCurrentUser(@AuthenticationPrincipal OidcUser principal) {
+        String issuer = principal.getIssuer().toString();
+        String subject = principal.getSubject();
+
+        return userRepository.getUserByIdentity(issuer, subject);
+    }
+}

@@ -1,4 +1,4 @@
-package workflow.web.persistence;
+package workflow.web.persistence.workflow;
 
 import workflow.web.dto.workflow.WorkflowDefinitionDto;
 import workflow.web.dto.workflow.WorkflowLayoutDto;

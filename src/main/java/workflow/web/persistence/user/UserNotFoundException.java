@@ -1,0 +1,7 @@
+package workflow.web.persistence.user;
+
+public class UserNotFoundException extends RuntimeException {
+    public UserNotFoundException(String message) {
+        super(message);
+    }
+}
