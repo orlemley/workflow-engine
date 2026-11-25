@@ -28,6 +28,7 @@ import {OutputReferenceCollector} from "../utils/outputReferenceCollector.ts";
 import {getApiErrorResponse} from "../utils/errorHandling.ts";
 import {validFormatIdentifier} from "../utils/identifiers.ts";
 import {apiFetch} from "../lib/api/wrapper.ts";
+import type {PendingWorkflowSave} from "../types/pendingWorkflowSave.ts";
 
 const referenceCollector = new OutputReferenceCollector();
 
@@ -280,6 +281,22 @@ function WorkflowPage() {
     }, [taskTypesRefreshNumber]);
 
     useEffect(() => {
+        const pendingWorkflowSaveJson = sessionStorage.getItem("pendingWorkflowSave");
+
+        if (pendingWorkflowSaveJson !== null) {
+            const pendingWorkflowSave: PendingWorkflowSave = JSON.parse(pendingWorkflowSaveJson)
+
+            if (pendingWorkflowSave && pendingWorkflowSave.workflowId === workflowId) {
+                setWorkflowVersion(pendingWorkflowSave.workflowVersion);
+                setWorkflowName(pendingWorkflowSave.workflowName);
+                setNodes(pendingWorkflowSave.nodes);
+                setEdges(pendingWorkflowSave.edges);
+                setSavedSnapshot(pendingWorkflowSave.savedSnapshot);
+
+                return;
+            }
+        }
+
         if (!(workflowId)) {
             return;
         }
@@ -859,6 +876,17 @@ function WorkflowPage() {
 
         setSaving(true);
 
+        const pendingWorkflowSave: PendingWorkflowSave = {
+            workflowId: workflowId,
+            workflowVersion: workflowVersion,
+            workflowName: workflowName,
+            nodes: nodes,
+            edges: edges,
+            savedSnapshot: savedSnapshot
+        };
+
+        sessionStorage.setItem("pendingWorkflowSave", JSON.stringify(pendingWorkflowSave));
+
         try {
             const response = await apiFetch(
                 url,
@@ -884,6 +912,8 @@ function WorkflowPage() {
             }
 
             const savedWorkflow: WorkflowResponse = await response.json();
+
+            sessionStorage.removeItem("pendingWorkflowSave");
 
             setSavedSnapshot(submittedSnapshot);
 
