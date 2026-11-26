@@ -5,4 +5,9 @@ public interface UserRepository {
             String issuer,
             String subject
     );
+
+    public void createUserIfDoesNotExist(
+            String issuer,
+            String subject
+    );
 }

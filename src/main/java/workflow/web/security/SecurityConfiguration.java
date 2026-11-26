@@ -8,13 +8,14 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 @Configuration
 @Profile("server")
 public class SecurityConfiguration {
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, OidcLoginSuccessResponder oidcLoginSuccessResponder) throws Exception {
         httpSecurity.authorizeHttpRequests(requests -> requests
                 .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**")
                     .permitAll()
@@ -23,7 +24,7 @@ public class SecurityConfiguration {
                 .anyRequest()
                     .denyAll()
         )
-        .oauth2Login(Customizer.withDefaults())
+        .oauth2Login(oauth -> oauth.successHandler(oidcLoginSuccessResponder))
         .exceptionHandling(exceptions -> exceptions
                 .defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
@@ -32,5 +33,10 @@ public class SecurityConfiguration {
         );
 
         return httpSecurity.build();
+    }
+
+    @Bean
+    SecurityContextLogoutHandler securityContextLogoutHandler() {
+        return new SecurityContextLogoutHandler();
     }
 }

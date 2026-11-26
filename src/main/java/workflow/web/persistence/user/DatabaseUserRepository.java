@@ -45,7 +45,38 @@ public class DatabaseUserRepository implements UserRepository {
                 return mapUser(resultSet);
             }
         } catch (SQLException sqlException) {
-            throw new UserStorageException(sqlException.getMessage(), sqlException)
+            throw new UserStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    public void createUserIfDoesNotExist(String issuer, String subject) {
+        if (issuer == null || issuer.isBlank()) {
+            throw new IllegalArgumentException("Issue cannot be null or blank");
+        }
+
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalArgumentException("Subject cannot be null or blank");
+        }
+
+        String sql = """
+                INSERT INTO users (user_id, issuer, subject)
+                VALUES = (?, ?, ?)
+                ON CONFLICT (issuer, subject) DO NOTHING
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            UUID userId = UUID.randomUUID();
+
+            statement.setObject(1, userId);
+            statement.setString(2, issuer);
+            statement.setString(3, subject);
+
+            statement.executeUpdate();
+        } catch (SQLException sqlException) {
+            throw new UserStorageException(sqlException.getMessage(), sqlException);
         }
     }
 

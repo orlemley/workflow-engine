@@ -11,6 +11,10 @@ public class CurrentUserProvider {
     private final UserRepository userRepository;
 
     public CurrentUserProvider(UserRepository userRepository) {
+        if (userRepository == null) {
+            throw new IllegalArgumentException("User repository cannot be null");
+        }
+
         this.userRepository = userRepository;
     }
 
