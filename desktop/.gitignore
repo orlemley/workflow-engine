@@ -3,3 +3,8 @@ resources/java/*
 
 resources/postgresql/*
 !resources/postgresql/.gitkeep
+
+out/
+native-job/
+node_modules/
+resources/
