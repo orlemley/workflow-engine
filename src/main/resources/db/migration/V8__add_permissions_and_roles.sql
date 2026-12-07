@@ -24,14 +24,4 @@ CREATE TABLE workflow_role_permissions (
         PRIMARY KEY (workflow_role, workflow_permission)
 );
 
-ALTER TABLE user_spaces (
-    ADD CONSTRAINT fk_user_spaces_role
-        FOREIGN KEY (role) REFERENCES spaces_role_permissions(space_role)
-);
-
-ALTER TABLE user_workflows (
-    ADD CONSTRAINT fk_user_workflows_role
-        FOREIGN KEY (role) REFERENCES workflow_role_permissions(workflow_role)
-);
-
 DROP INDEX user_workflows_one_owner;

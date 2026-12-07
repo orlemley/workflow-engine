@@ -1,3 +1,9 @@
+ALTER TABLE user_workflows
+DROP CONSTRAINT role_names;
+
+ALTER TABLE user_spaces
+DROP CONSTRAINT role_names;
+
 INSERT INTO space_role_permissions (space_role, space_permission)
 VALUES
     ('MEMBER', 'READ'),

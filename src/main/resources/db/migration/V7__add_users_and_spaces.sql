@@ -14,8 +14,8 @@ CREATE TABLE spaces (
 
 CREATE TABLE user_workflows (
     user_id UUID,
-    workflow_id UUID,
-    role TEXT NOT NULL
+    workflow_id VARCHAR,
+    role TEXT NOT NULL,
 
     CONSTRAINT pk_user_id_workflow_id
         PRIMARY KEY (user_id, workflow_id),
