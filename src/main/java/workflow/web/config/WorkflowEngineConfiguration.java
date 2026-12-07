@@ -11,6 +11,8 @@ import workflow.engine.state.database.CompiledValueJsonConverter;
 import workflow.engine.state.database.DatabaseExecutionStateManager;
 import workflow.engine.task.TaskRegistry;
 import workflow.engine.task.tasks.DefaultTaskRegistryCreator;
+import workflow.web.persistence.authorization.AuthorizationRepository;
+import workflow.web.persistence.authorization.DatabaseAuthorizationRepository;
 import workflow.web.persistence.user.DatabaseUserRepository;
 import workflow.web.persistence.user.UserRepository;
 import workflow.web.persistence.workflow.DatabaseWorkflowDefinitionRepository;
@@ -64,5 +66,10 @@ public class WorkflowEngineConfiguration {
     @Bean
     public UserRepository userRepository(DataSource dataSource) {
         return new DatabaseUserRepository(dataSource);
+    }
+
+    @Bean
+    public AuthorizationRepository authorizationRepository(DataSource dataSource) {
+        return new DatabaseAuthorizationRepository(dataSource);
     }
 }
