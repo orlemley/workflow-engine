@@ -1,4 +1,4 @@
-package workflow.web.exceptions;
+package workflow.web.exceptions.notfound;
 
 public class WorkflowNotFoundException extends RuntimeException {
     public WorkflowNotFoundException(String workflowId) {
