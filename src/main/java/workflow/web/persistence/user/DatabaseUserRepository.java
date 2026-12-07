@@ -14,6 +14,7 @@ public class DatabaseUserRepository implements UserRepository {
         this.dataSource = dataSource;
     }
 
+    @Override
     public User getUserByIdentity(String issuer, String subject) {
         if (issuer == null || issuer.isBlank()) {
             throw new IllegalArgumentException("Issuer cannot be null or blank");
@@ -49,6 +50,7 @@ public class DatabaseUserRepository implements UserRepository {
         }
     }
 
+    @Override
     public void createUserIfDoesNotExist(String issuer, String subject) {
         if (issuer == null || issuer.isBlank()) {
             throw new IllegalArgumentException("Issue cannot be null or blank");

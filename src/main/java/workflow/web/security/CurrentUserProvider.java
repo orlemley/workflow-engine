@@ -1,6 +1,8 @@
 package workflow.web.security;
 
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.stereotype.Component;
 import workflow.web.persistence.user.User;
@@ -18,7 +20,14 @@ public class CurrentUserProvider {
         this.userRepository = userRepository;
     }
 
-    public User getCurrentUser(@AuthenticationPrincipal OidcUser principal) {
+    public User getCurrentUser() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
+        if (authentication == null || !(authentication.getPrincipal() instanceof OidcUser)) {
+            throw new IllegalStateException("No current OIDC user exists");
+        }
+
+        OidcUser principal = (OidcUser) (authentication.getPrincipal());
         String issuer = principal.getIssuer().toString();
         String subject = principal.getSubject();
 
