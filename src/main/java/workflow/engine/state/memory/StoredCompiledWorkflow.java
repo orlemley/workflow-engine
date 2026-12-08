@@ -2,6 +2,7 @@ package workflow.engine.state.memory;
 
 import workflow.engine.compilation.CompiledWorkflow;
 import workflow.engine.state.CompiledWorkflowSnapshot;
+import workflow.engine.state.CompiledWorkflowSummary;
 
 import java.time.Instant;
 
@@ -49,6 +50,15 @@ class StoredCompiledWorkflow {
                 workflowName,
                 compiledWorkflowHash,
                 compiledWorkflow,
+                creationTime
+        );
+    }
+
+    public CompiledWorkflowSummary getSummary() {
+        return new CompiledWorkflowSummary(
+                compiledWorkflowId,
+                workflowId,
+                workflowName,
                 creationTime
         );
     }

@@ -307,6 +307,41 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
+    public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowId(Set<String> workflowIds) {
+        String sql = """
+                SELECT
+                    compiled_workflow_id,
+                    workflow_id,
+                    workflow_name,
+                    creation_time
+                FROM compiled_workflows
+                WHERE workflow_id = ANY(?)
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setArray(1, connection.createArrayOf("text", workflowIds.toArray(new String[0])));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                Map<String, CompiledWorkflowSummary> compiledWorkflowSummaries = new LinkedHashMap<>();
+
+                while (resultSet.next()) {
+                    String compiledWorkflowId = resultSet.getString("compiled_workflow_id");
+                    CompiledWorkflowSummary compiledWorkflowSummary = mapCompiledWorkflowSummary(resultSet);
+
+                    compiledWorkflowSummaries.put(compiledWorkflowId, compiledWorkflowSummary);
+                }
+
+                return compiledWorkflowSummaries;
+            }
+        } catch (SQLException sqlException) {
+            throw new ExecutionStateStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    @Override
     public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
@@ -4896,6 +4931,19 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 compiledWorkflow,
                 resultSet.getObject("creation_time", OffsetDateTime.class).toInstant()
         );
+    }
+
+    private CompiledWorkflowSummary mapCompiledWorkflowSummary(ResultSet resultSet) {
+        try {
+            return new CompiledWorkflowSummary(
+                    resultSet.getString("compiled_workflow_id"),
+                    resultSet.getString("workflow_id"),
+                    resultSet.getString("workflow_name"),
+                    resultSet.getObject("creation_time", OffsetDateTime.class).toInstant()
+            );
+        } catch (SQLException sqlException) {
+            throw new ExecutionStateStorageException(sqlException.getMessage(), sqlException);
+        }
     }
 
     private WorkflowRunSnapshot mapWorkflowRunSnapshot(ResultSet resultSet) throws SQLException {

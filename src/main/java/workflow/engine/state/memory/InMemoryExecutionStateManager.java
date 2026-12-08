@@ -168,6 +168,28 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
+    public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowId(Set<String> workflowIds) {
+        lock.lock();
+
+        try {
+            Map<String, CompiledWorkflowSummary> compiledWorkflowSummaries = new LinkedHashMap<>();
+
+            for (String workflowId : workflowIds) {
+                Set<String> workflowCompiledWorkflowIds = compiledWorkflowIdsByWorkflowId.get(workflowId);
+
+                for (String compiledWorkflowId : workflowCompiledWorkflowIds) {
+                    CompiledWorkflowSummary compiledWorkflowSummary = compiledWorkflows.get(compiledWorkflowId).getSummary();
+                    compiledWorkflowSummaries.put(compiledWorkflowId, compiledWorkflowSummary);
+                }
+            }
+
+            return compiledWorkflowSummaries;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
     public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalStateException("Workflow run id cannot be null or blank");

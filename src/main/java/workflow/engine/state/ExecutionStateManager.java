@@ -30,6 +30,10 @@ public interface ExecutionStateManager {
             Set<String> workflowIds
     );
 
+    Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowId(
+            Set<String> workflowIds
+    );
+
     Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(
             String workflowRunId,
             String compiledWorkflowId
