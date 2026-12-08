@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import java.time.Instant;
+import java.util.Set;
 
 import workflow.engine.compilation.CompiledWorkflow;
 import workflow.engine.execution.TaskFailure;
@@ -25,6 +26,10 @@ public interface ExecutionStateManager {
 
     Map<String, CompiledWorkflowSnapshot> getCompiledWorkflows();
 
+    Map<String, CompiledWorkflowSnapshot> getCompiledWorkflowsByWorkflowIds(
+            Set<String> workflowIds
+    );
+
     Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(
             String workflowRunId,
             String compiledWorkflowId
@@ -35,6 +40,10 @@ public interface ExecutionStateManager {
     );
 
     Map<String, WorkflowRunSnapshot> getWorkflowRuns();
+
+    Map<String, WorkflowRunSnapshot> getWorkflowRunsByWorkflowIds(
+            Set<String> workflowIds
+    );
 
     List<String> getStartedWorkflowRunIds();
 

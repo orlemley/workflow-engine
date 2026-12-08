@@ -146,6 +146,28 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
+    public Map<String, CompiledWorkflowSnapshot> getCompiledWorkflowsByWorkflowIds(Set<String> workflowIds) {
+        lock.lock();
+
+        try {
+            Map<String, CompiledWorkflowSnapshot> compiledWorkflowSnapshots = new LinkedHashMap<>();
+
+            for (String workflowId : workflowIds) {
+                Set<String> workflowCompiledWorkflowIds = compiledWorkflowIdsByWorkflowId.get(workflowId);
+
+                for (String compiledWorkflowId : workflowCompiledWorkflowIds) {
+                    CompiledWorkflowSnapshot compiledWorkflowSnapshot = compiledWorkflows.get(compiledWorkflowId).getSnapshot();
+                    compiledWorkflowSnapshots.put(compiledWorkflowId, compiledWorkflowSnapshot);
+                }
+            }
+
+            return compiledWorkflowSnapshots;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
     public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalStateException("Workflow run id cannot be null or blank");
@@ -242,6 +264,31 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
             for (Map.Entry<String, MutableWorkflowRun> entry : workflowRuns.entrySet()) {
                 workflowRunSnapshots.put(entry.getKey(), entry.getValue().getSnapshot());
+            }
+
+            return workflowRunSnapshots;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Map<String, WorkflowRunSnapshot> getWorkflowRunsByWorkflowIds(Set<String> workflowIds) {
+        lock.lock();
+
+        try {
+            Map<String, WorkflowRunSnapshot> workflowRunSnapshots = new LinkedHashMap<>();
+
+            for (Map.Entry<String, MutableWorkflowRun> entry : workflowRuns.entrySet()) {
+                MutableWorkflowRun mutableWorkflowRun = entry.getValue();
+
+                String compiledWorkflowId = mutableWorkflowRun.getCompiledWorkflowId();
+                StoredCompiledWorkflow storedCompiledWorkflow = compiledWorkflows.get(compiledWorkflowId);
+                String workflowId = storedCompiledWorkflow.getWorkflowId();
+
+                if (workflowIds.contains(workflowId)) {
+                    workflowRunSnapshots.put(entry.getKey(), mutableWorkflowRun.getSnapshot());
+                }
             }
 
             return workflowRunSnapshots;
