@@ -30,7 +30,11 @@ public interface ExecutionStateManager {
             Set<String> workflowIds
     );
 
-    Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowId(
+    CompiledWorkflowSummary getCompiledWorkflowSummary(
+            String compiledWorkflowId
+    );
+
+    Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowIds(
             Set<String> workflowIds
     );
 

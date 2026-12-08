@@ -172,7 +172,28 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowId(Set<String> workflowIds) {
+    public CompiledWorkflowSummary getCompiledWorkflowSummary(String compiledWorkflowId) {
+        if (compiledWorkflowId == null || compiledWorkflowId.isBlank()) {
+            throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
+        }
+
+        lock.lock();
+
+        try {
+            StoredCompiledWorkflow storedCompiledWorkflow = compiledWorkflows.get(compiledWorkflowId);
+
+            if (storedCompiledWorkflow == null) {
+                return null;
+            }
+
+            return storedCompiledWorkflow.getSummary();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowIds(Set<String> workflowIds) {
         if (workflowIds == null) {
             throw new IllegalArgumentException("Workflow ids set cannot be null");
         }

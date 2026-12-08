@@ -2,20 +2,14 @@ package workflow.engine;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
 import workflow.engine.compilation.CompiledWorkflow;
 import workflow.engine.compilation.WorkflowCompiler;
 import workflow.engine.execution.WorkflowAdvanceDispatcher;
 import workflow.engine.execution.WorkflowWakeUpService;
-import workflow.engine.state.CompiledWorkflowSnapshot;
-import workflow.engine.state.TaskRunSnapshot;
+import workflow.engine.state.*;
 import workflow.engine.workflow.WorkflowDefinition;
-import workflow.engine.state.ExecutionStateManager;
-import workflow.engine.state.WorkflowRunSnapshot;
 
 public class WorkflowEngine implements AutoCloseable {
     private final WorkflowCompiler workflowCompiler;
@@ -109,8 +103,24 @@ public class WorkflowEngine implements AutoCloseable {
         return stateManager.getCompiledWorkflows();
     }
 
+    public Map<String, CompiledWorkflowSnapshot> getCompiledWorkflowsByWorkflowIds(Set<String> workflowIds) {
+        return stateManager.getCompiledWorkflowsByWorkflowIds(workflowIds);
+    }
+
+    public CompiledWorkflowSummary getCompiledWorkflowSummary(String compiledWorkflowId) {
+        return stateManager.getCompiledWorkflowSummary(compiledWorkflowId);
+    }
+
+    public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowIds(Set<String> workflowIds) {
+        return stateManager.getCompiledWorkflowSummariesByWorkflowIds(workflowIds);
+    }
+
     public Map<String, WorkflowRunSnapshot> getRuns() {
         return stateManager.getWorkflowRuns();
+    }
+
+    public Map<String, WorkflowRunSnapshot> getRunsByWorkflowIds(Set<String> workflowIds) {
+        return stateManager.getWorkflowRunsByWorkflowIds(workflowIds);
     }
 
     public WorkflowRunSnapshot getRun(String workflowRunId) {

@@ -6,9 +6,9 @@ public class CompiledWorkflowSummary {
     private final String compiledWorkflowId;
     private final String workflowId;
     private final String workflowName;
-    private final Instant creation_time;
+    private final Instant creationTime;
 
-    public CompiledWorkflowSummary(String compiledWorkflowId, String workflowId, String workflowName, Instant creation_time) {
+    public CompiledWorkflowSummary(String compiledWorkflowId, String workflowId, String workflowName, Instant creationTime) {
         if (compiledWorkflowId == null || compiledWorkflowId.isBlank()) {
             throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
         }
@@ -21,10 +21,14 @@ public class CompiledWorkflowSummary {
             throw new IllegalArgumentException("Workflow name cannot be null or blank");
         }
 
+        if (creationTime == null) {
+            throw new IllegalArgumentException("Creation time cannot be null");
+        }
+
         this.compiledWorkflowId = compiledWorkflowId;
         this.workflowId = workflowId;
         this.workflowName = workflowName;
-        this.creation_time = creation_time;
+        this.creationTime = creationTime;
     }
 
     public String getCompiledWorkflowId() {
@@ -39,7 +43,7 @@ public class CompiledWorkflowSummary {
         return workflowName;
     }
 
-    public Instant getCreation_time() {
-        return creation_time;
+    public Instant getCreationTime() {
+        return creationTime;
     }
 }

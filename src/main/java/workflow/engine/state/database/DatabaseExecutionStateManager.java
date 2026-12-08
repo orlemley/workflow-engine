@@ -311,7 +311,41 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowId(Set<String> workflowIds) {
+    public CompiledWorkflowSummary getCompiledWorkflowSummary(String compiledWorkflowId) {
+        if (compiledWorkflowId == null || compiledWorkflowId.isBlank()) {
+            throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
+        }
+
+        String sql = """
+                SELECT
+                    compiled_workflow_id,
+                    workflow_id,
+                    workflow_name,
+                    creation_time
+                FROM compiled_workflows
+                WHERE compiled_workflow_id = ?
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, UUID.fromString(compiledWorkflowId));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
+                    return null;
+                }
+
+                return mapCompiledWorkflowSummary(resultSet);
+            }
+        } catch (SQLException exception) {
+            throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
+    public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowIds(Set<String> workflowIds) {
         if (workflowIds == null) {
             throw new IllegalArgumentException("Workflow ids set cannot be null");
         }
