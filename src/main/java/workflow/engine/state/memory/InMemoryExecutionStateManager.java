@@ -147,6 +147,10 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
     @Override
     public Map<String, CompiledWorkflowSnapshot> getCompiledWorkflowsByWorkflowIds(Set<String> workflowIds) {
+        if (workflowIds == null) {
+            throw new IllegalArgumentException("Workflow ids set cannot be null");
+        }
+
         lock.lock();
 
         try {
@@ -169,6 +173,10 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
     @Override
     public Map<String, CompiledWorkflowSummary> getCompiledWorkflowSummariesByWorkflowId(Set<String> workflowIds) {
+        if (workflowIds == null) {
+            throw new IllegalArgumentException("Workflow ids set cannot be null");
+        }
+
         lock.lock();
 
         try {
@@ -296,6 +304,10 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
 
     @Override
     public Map<String, WorkflowRunSnapshot> getWorkflowRunsByWorkflowIds(Set<String> workflowIds) {
+        if (workflowIds == null) {
+            throw new IllegalArgumentException("Workflow ids set cannot be null");
+        }
+
         lock.lock();
 
         try {

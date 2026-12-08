@@ -8,6 +8,7 @@ import workflow.web.persistence.authorization.WorkflowPermission;
 import workflow.web.security.CurrentUserProvider;
 
 import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -18,6 +19,14 @@ public class AuthorizationService {
     public AuthorizationService(AuthorizationRepository authorizationRepository, CurrentUserProvider currentUserProvider) {
         this.authorizationRepository = authorizationRepository;
         this.currentUserProvider = currentUserProvider;
+    }
+
+    public Set<String> getAuthorizedWorkflowIds(UUID userId, WorkflowPermission workflowPermission) {
+        return authorizationRepository.getAuthorizedWorkflowIds(userId, workflowPermission);
+    }
+
+    public Set<String> getCurrentUserAuthorizedWorkflowIds(WorkflowPermission workflowPermission) {
+        return authorizationRepository.getAuthorizedWorkflowIds(currentUserProvider.getCurrentUser().getUserId(), workflowPermission);
     }
 
     public boolean hasWorkflowPermission(UUID userId, String workflowId, WorkflowPermission workflowPermission) {

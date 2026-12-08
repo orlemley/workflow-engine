@@ -1,9 +1,7 @@
 package workflow.web.persistence.authorization;
 
-import workflow.web.persistence.user.DatabaseUserRepository;
-
-import javax.sql.DataSource;
 import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 
 public interface AuthorizationRepository {
@@ -15,5 +13,10 @@ public interface AuthorizationRepository {
     EnumSet<SpacePermission> getPermissionsByUserAndSpace(
             UUID userId,
             String spaceId
+    );
+
+    Set<String> getAuthorizedWorkflowIds(
+            UUID userId,
+            WorkflowPermission workflowPermission
     );
 }

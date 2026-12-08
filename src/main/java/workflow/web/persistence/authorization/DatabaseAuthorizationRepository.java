@@ -6,6 +6,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.UUID;
 
 public class DatabaseAuthorizationRepository implements AuthorizationRepository {
@@ -58,6 +60,37 @@ public class DatabaseAuthorizationRepository implements AuthorizationRepository 
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 return convertToEnumSet(resultSet, "space_permission", SpacePermission.class);
+            }
+        } catch (SQLException sqlException) {
+            throw new AuthorizationStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    @Override
+    public Set<String> getAuthorizedWorkflowIds(UUID userId, WorkflowPermission workflowPermission) {
+        String sql = """
+                SELECT DISTINCT workflow_id
+                FROM effective_workflow_permissions
+                WHERE user_id = ?
+                    AND workflow_permission = ?
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, userId);
+            statement.setString(2, String.valueOf(workflowPermission));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                Set<String> workflowIds = new LinkedHashSet<>();
+
+                while (resultSet.next()) {
+                    String workflowId = resultSet.getString("workflow_id");
+                    workflowIds.add(workflowId);
+                }
+
+                return workflowIds;
             }
         } catch (SQLException sqlException) {
             throw new AuthorizationStorageException(sqlException.getMessage(), sqlException);
