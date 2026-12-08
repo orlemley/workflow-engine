@@ -4,23 +4,29 @@ import org.springframework.stereotype.Service;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.WorkflowRunOperationResult;
 import workflow.engine.state.CompiledWorkflowSnapshot;
+import workflow.engine.state.CompiledWorkflowSummary;
 import workflow.engine.state.WorkflowRunSnapshot;
 import workflow.web.dto.workflowrun.WorkflowRunResponse;
 import workflow.web.dto.workflowrun.WorkflowRunSummaryResponse;
 import workflow.web.exceptions.CouldNotStartWorkflowRunException;
 import workflow.web.exceptions.WorkflowRunMissingCompiledWorkflowException;
+import workflow.web.exceptions.notfound.CompiledWorkflowNotFoundException;
+import workflow.web.exceptions.notfound.WorkflowRunNotFoundException;
 import workflow.web.mappers.WorkflowRunMapper;
+import workflow.web.persistence.authorization.WorkflowPermission;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class WorkflowRunService {
     private final WorkflowEngine workflowEngine;
     private final WorkflowRunMapper workflowRunMapper;
+    private final AuthorizationService authorizationService;
 
-    public WorkflowRunService(WorkflowEngine workflowEngine, WorkflowRunMapper workflowRunMapper) {
+    public WorkflowRunService(WorkflowEngine workflowEngine, WorkflowRunMapper workflowRunMapper, AuthorizationService authorizationService) {
         if (workflowEngine == null) {
             throw new IllegalArgumentException("Workflow engine cannot be null");
         }
@@ -29,11 +35,28 @@ public class WorkflowRunService {
             throw new IllegalArgumentException("Workflow run mapper cannot be null");
         }
 
+        if (authorizationService == null) {
+            throw new IllegalArgumentException("Authorization service cannot be null");
+        }
+
         this.workflowEngine = workflowEngine;
         this.workflowRunMapper = workflowRunMapper;
+        this.authorizationService = authorizationService;
     }
 
     public WorkflowRunResponse startWorkflowRun(String compiledWorkflowId) {
+        CompiledWorkflowSummary compiledWorkflowSummary = workflowEngine.getCompiledWorkflowSummary(compiledWorkflowId);
+
+        if (compiledWorkflowSummary == null) {
+            throw new CompiledWorkflowNotFoundException(compiledWorkflowId);
+        }
+
+        String workflowId = compiledWorkflowSummary.getWorkflowId();
+
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.EXECUTE) && authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ_RUNS))) {
+            throw new CompiledWorkflowNotFoundException(compiledWorkflowId);
+        }
+
         WorkflowRunOperationResult workflowRunOperationResult;
 
         try {
@@ -44,30 +67,32 @@ public class WorkflowRunService {
 
         WorkflowRunSnapshot workflowRunSnapshot = workflowRunOperationResult.getWorkflowRunSnapshot();
 
-        CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(workflowRunSnapshot.getCompiledWorkflowId());
+        CompiledWorkflowSummary startedRunCompiledWorkflowSummary = workflowEngine.getCompiledWorkflowSummary(workflowRunSnapshot.getCompiledWorkflowId());
 
-        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), compiledWorkflowSnapshot);
+        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), startedRunCompiledWorkflowSummary);
     }
 
     public List<WorkflowRunSummaryResponse> getWorkflowRuns() {
-        Map<String, WorkflowRunSnapshot> workflowRunSnapshots = workflowEngine.getRuns();
-        Map<String, CompiledWorkflowSnapshot> compiledWorkflowSnapshots = workflowEngine.getCompiledWorkflows();
+        // I am allowing the workflow id and workflow name from the compiled workflows to only require READ_RUNS here for now
+        Set<String> authorizedReadRunsWorkflowIds = authorizationService.getCurrentUserAuthorizedWorkflowIds(WorkflowPermission.READ_RUNS);
+        Map<String, WorkflowRunSnapshot> workflowRunSnapshots = workflowEngine.getRunsByWorkflowIds(authorizedReadRunsWorkflowIds);
+        Map<String, CompiledWorkflowSummary> compiledWorkflowSummaries = workflowEngine.getCompiledWorkflowSummariesByWorkflowIds(authorizedReadRunsWorkflowIds);
         List<WorkflowRunSummaryResponse> workflowRunSummaryResponses = new ArrayList<>();
 
         for (WorkflowRunSnapshot workflowRunSnapshot : workflowRunSnapshots.values()) {
             String compiledWorkflowId = workflowRunSnapshot.getCompiledWorkflowId();
 
-            CompiledWorkflowSnapshot compiledWorkflowSnapshot = compiledWorkflowSnapshots.get(compiledWorkflowId);
+            CompiledWorkflowSummary compiledWorkflowSummary = compiledWorkflowSummaries.get(compiledWorkflowId);
 
-            if (compiledWorkflowSnapshot == null) {
+            if (compiledWorkflowSummary == null) {
                 throw new WorkflowRunMissingCompiledWorkflowException(workflowRunSnapshot.getWorkflowRunId(), compiledWorkflowId);
             }
 
             WorkflowRunSummaryResponse workflowRunSummaryResponse = new WorkflowRunSummaryResponse(
                     workflowRunSnapshot.getWorkflowRunId(),
                     workflowRunSnapshot.getCompiledWorkflowId(),
-                    compiledWorkflowSnapshot.getWorkflowId(),
-                    compiledWorkflowSnapshot.getWorkflowName(),
+                    compiledWorkflowSummary.getWorkflowId(),
+                    compiledWorkflowSummary.getWorkflowName(),
                     workflowRunSnapshot.getWorkflowRunStatus(),
                     workflowRunSnapshot.getCreationTime(),
                     workflowRunSnapshot.getStartTime(),
@@ -85,18 +110,52 @@ public class WorkflowRunService {
 
         WorkflowRunSnapshot workflowRunSnapshot = workflowRunOperationResult.getWorkflowRunSnapshot();
 
-        CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(workflowRunSnapshot.getCompiledWorkflowId());
+        if (workflowRunSnapshot == null) {
+            throw new WorkflowRunNotFoundException(workflowRunId);
+        }
 
-        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), compiledWorkflowSnapshot);
+        String compiledWorkflowId = workflowRunSnapshot.getCompiledWorkflowId();
+        CompiledWorkflowSummary compiledWorkflowSummary = workflowEngine.getCompiledWorkflowSummary(compiledWorkflowId);
+
+        if (compiledWorkflowSummary == null) {
+            // We haven't been able to establish any permissions yet, so we have to throw this instead of the missing compiled workflow exception
+            throw new WorkflowRunNotFoundException(workflowRunId);
+        }
+
+        if (!(authorizationService.currentUserHasWorkflowPermission(compiledWorkflowSummary.getWorkflowId(), WorkflowPermission.READ_RUNS))) {
+            throw new WorkflowRunNotFoundException(workflowRunId);
+        }
+
+        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), compiledWorkflowSummary);
     }
 
     public WorkflowRunResponse cancelWorkflowRun(String workflowRunId, String cancellationReason) {
+        WorkflowRunSnapshot workflowRunSnapshot = workflowEngine.getRun(workflowRunId);
+
+        if (workflowRunSnapshot == null) {
+            throw new WorkflowRunNotFoundException(workflowRunId);
+        }
+
+        String compiledWorkflowId = workflowRunSnapshot.getCompiledWorkflowId();
+        CompiledWorkflowSummary compiledWorkflowSummary = workflowEngine.getCompiledWorkflowSummary(compiledWorkflowId);
+
+        if (compiledWorkflowSummary == null) {
+            // We haven't been able to establish any permissions yet, so we have to throw this instead of the missing compiled workflow exception
+            throw new WorkflowRunNotFoundException(workflowRunId);
+        }
+
+        String workflowId = compiledWorkflowSummary.getWorkflowId();
+
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.CANCEL_RUNS) && authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.CANCEL_RUNS))) {
+            throw new WorkflowRunNotFoundException(workflowRunId);
+        }
+
         WorkflowRunOperationResult workflowRunOperationResult = workflowEngine.cancelWorkflowRunAndGetFullResult(workflowRunId, cancellationReason);
 
-        WorkflowRunSnapshot workflowRunSnapshot = workflowRunOperationResult.getWorkflowRunSnapshot();
+        WorkflowRunSnapshot cancelledWorkflowRunSnapshot = workflowRunOperationResult.getWorkflowRunSnapshot();
 
-        CompiledWorkflowSnapshot compiledWorkflowSnapshot = workflowEngine.getCompiledWorkflow(workflowRunSnapshot.getCompiledWorkflowId());
+        CompiledWorkflowSummary cancelledRunCompiledWorkflowSummary = workflowEngine.getCompiledWorkflowSummary(cancelledWorkflowRunSnapshot.getCompiledWorkflowId());
 
-        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), compiledWorkflowSnapshot);
+        return workflowRunMapper.convertToWorkflowRunResponse(workflowRunOperationResult.getWorkflowRunSnapshot(), workflowRunOperationResult.getTaskRunSnapshots(), cancelledRunCompiledWorkflowSummary);
     }
 }

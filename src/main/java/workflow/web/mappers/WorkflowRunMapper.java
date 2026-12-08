@@ -3,6 +3,7 @@ package workflow.web.mappers;
 import org.springframework.stereotype.Component;
 import workflow.engine.execution.TaskFailure;
 import workflow.engine.state.CompiledWorkflowSnapshot;
+import workflow.engine.state.CompiledWorkflowSummary;
 import workflow.engine.state.TaskRunSnapshot;
 import workflow.engine.state.WorkflowRunSnapshot;
 import workflow.web.dto.workflowrun.TaskFailureDto;
@@ -14,7 +15,7 @@ import java.util.Map;
 
 @Component
 public class WorkflowRunMapper {
-    public WorkflowRunResponse convertToWorkflowRunResponse(WorkflowRunSnapshot workflowRunSnapshot, Map<String, TaskRunSnapshot> taskRunSnapshots, CompiledWorkflowSnapshot compiledWorkflowSnapshot) {
+    public WorkflowRunResponse convertToWorkflowRunResponse(WorkflowRunSnapshot workflowRunSnapshot, Map<String, TaskRunSnapshot> taskRunSnapshots, CompiledWorkflowSummary compiledWorkflowSummary) {
         if (workflowRunSnapshot == null) {
             throw new IllegalArgumentException("Workflow run snapshot cannot be null");
         }
@@ -70,8 +71,8 @@ public class WorkflowRunMapper {
         return new WorkflowRunResponse(
                 workflowRunSnapshot.getWorkflowRunId(),
                 workflowRunSnapshot.getCompiledWorkflowId(),
-                compiledWorkflowSnapshot.getWorkflowId(),
-                compiledWorkflowSnapshot.getWorkflowName(),
+                compiledWorkflowSummary.getWorkflowId(),
+                compiledWorkflowSummary.getWorkflowName(),
                 workflowRunSnapshot.getWorkflowRunStatus(),
                 workflowRunSnapshot.getCreationTime(),
                 workflowRunSnapshot.getStartTime(),

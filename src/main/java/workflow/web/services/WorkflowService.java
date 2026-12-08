@@ -7,18 +7,21 @@ import workflow.engine.workflow.WorkflowDefinition;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.*;
 import workflow.web.exceptions.CouldNotCompileException;
-import workflow.web.exceptions.WorkflowNotFoundException;
+import workflow.web.exceptions.notfound.WorkflowNotFoundException;
 import workflow.web.exceptions.WorkflowVersionConflictException;
 import workflow.web.mappers.CompiledWorkflowMapper;
 import workflow.web.mappers.WorkflowDefinitionMapper;
+import workflow.web.persistence.authorization.WorkflowPermission;
 import workflow.web.persistence.workflow.StoredWorkflowDefinition;
 import workflow.web.persistence.workflow.UpdateStatus;
 import workflow.web.persistence.workflow.WorkflowDefinitionRepository;
 import workflow.web.persistence.workflow.WorkflowUpdateResult;
+import workflow.web.security.CurrentUserProvider;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class WorkflowService {
@@ -26,8 +29,10 @@ public class WorkflowService {
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
     private final WorkflowDefinitionMapper workflowDefinitionMapper;
     private final CompiledWorkflowMapper compiledWorkflowMapper;
+    private final AuthorizationService authorizationService;
+    private final CurrentUserProvider currentUserProvider;
 
-    public WorkflowService(WorkflowEngine workflowEngine, WorkflowDefinitionRepository workflowDefinitionRepository, WorkflowDefinitionMapper workflowDefinitionMapper, CompiledWorkflowMapper compiledWorkflowMapper) {
+    public WorkflowService(WorkflowEngine workflowEngine, WorkflowDefinitionRepository workflowDefinitionRepository, WorkflowDefinitionMapper workflowDefinitionMapper, CompiledWorkflowMapper compiledWorkflowMapper, AuthorizationService authorizationService, CurrentUserProvider currentUserProvider) {
         if (workflowEngine == null) {
             throw new IllegalArgumentException("Workflow engine cannot be null");
         }
@@ -44,10 +49,20 @@ public class WorkflowService {
             throw new IllegalArgumentException("Compiled workflow mapper cannot be null");
         }
 
+        if (authorizationService == null) {
+            throw new IllegalArgumentException("Authorization service cannot be null");
+        }
+
+        if (currentUserProvider == null) {
+            throw new IllegalArgumentException("Current user provider cannot be null");
+        }
+
         this.workflowEngine = workflowEngine;
         this.workflowDefinitionRepository = workflowDefinitionRepository;
         this.workflowDefinitionMapper = workflowDefinitionMapper;
         this.compiledWorkflowMapper = compiledWorkflowMapper;
+        this.authorizationService = authorizationService;
+        this.currentUserProvider = currentUserProvider;
     }
 
     public WorkflowResponse createWorkflow(CreateWorkflowRequest createWorkflowRequest) {
@@ -57,7 +72,7 @@ public class WorkflowService {
     }
 
     public List<WorkflowSummaryResponse> getWorkflows() {
-        List<StoredWorkflowDefinition> storedWorkflowDefinitions = workflowDefinitionRepository.getWorkflowDefinitions();
+        List<StoredWorkflowDefinition> storedWorkflowDefinitions = workflowDefinitionRepository.getAuthorizedWorkflowDefinitions(currentUserProvider.getCurrentUser().getUserId(), WorkflowPermission.READ);
         List<WorkflowSummaryResponse> workflowSummaryResponses = new ArrayList<>();
 
         for (StoredWorkflowDefinition storedWorkflowDefinition : storedWorkflowDefinitions) {
@@ -70,6 +85,10 @@ public class WorkflowService {
     }
 
     public WorkflowResponse getWorkflow(String workflowId) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ))) {
+            throw new WorkflowNotFoundException(workflowId);
+        }
+
         Optional<StoredWorkflowDefinition> optionalStoredWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinition(workflowId);
 
         if (optionalStoredWorkflowDefinition.isPresent()) {
@@ -82,6 +101,10 @@ public class WorkflowService {
     }
 
     public WorkflowResponse saveWorkflow(String workflowId, UpdateWorkflowRequest saveWorkflowRequest) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.EDIT))) {
+            throw new WorkflowNotFoundException(workflowId);
+        }
+
         WorkflowUpdateResult workflowUpdateResult = workflowDefinitionRepository.updateWorkflowDefinition(workflowId, saveWorkflowRequest);
 
         UpdateStatus updateStatus = workflowUpdateResult.getUpdateStatus();
@@ -99,12 +122,20 @@ public class WorkflowService {
     }
 
     public boolean deleteWorkflow(String workflowId) {
+        if (!authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.DELETE)) {
+            throw new WorkflowNotFoundException(workflowId);
+        }
+
         boolean deleted = workflowDefinitionRepository.deleteWorkflowDefinition(workflowId);
 
         return deleted;
     }
 
     public CompiledWorkflowResponse compileWorkflow(String workflowId, long expectedVersion) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.COMPILE))) {
+            throw new WorkflowNotFoundException(workflowId);
+        }
+
         Optional<StoredWorkflowDefinition> optionalStoredWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinition(workflowId);
 
         if (optionalStoredWorkflowDefinition.isEmpty()) {

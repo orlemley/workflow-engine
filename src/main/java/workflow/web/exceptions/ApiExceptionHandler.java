@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import workflow.web.exceptions.notfound.CompiledWorkflowNotFoundException;
 import workflow.web.exceptions.notfound.WorkflowNotFoundException;
+import workflow.web.exceptions.notfound.WorkflowRunNotFoundException;
 import workflow.web.persistence.workflow.WorkflowDefinitionStorageException;
 
 import java.util.HashMap;
@@ -96,6 +97,15 @@ public class ApiExceptionHandler {
     @ExceptionHandler(CompiledWorkflowNotFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleCompiledWorkflowNotFoundException(CompiledWorkflowNotFoundException exception) {
         ApiErrorResponse apiErrorResponse = new ApiErrorResponse("COMPILED_WORKFLOW_NOT_FOUND", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(apiErrorResponse);
+    }
+
+    @ExceptionHandler(WorkflowRunNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleWorkflowRunNotFoundException(WorkflowRunNotFoundException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_RUN_NOT_FOUND", exception.getMessage());
 
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)

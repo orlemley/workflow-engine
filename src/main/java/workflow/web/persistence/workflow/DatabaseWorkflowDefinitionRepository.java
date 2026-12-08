@@ -6,6 +6,8 @@ import workflow.web.dto.workflow.CreateWorkflowRequest;
 import workflow.web.dto.workflow.UpdateWorkflowRequest;
 import workflow.web.dto.workflow.WorkflowDefinitionDto;
 import workflow.web.dto.workflow.WorkflowLayoutDto;
+import workflow.web.persistence.authorization.AuthorizationStorageException;
+import workflow.web.persistence.authorization.WorkflowPermission;
 
 import javax.sql.DataSource;
 import java.sql.*;
@@ -158,6 +160,48 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
             }
         } catch (SQLException sqlException) {
             throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    @Override
+    public List<StoredWorkflowDefinition> getAuthorizedWorkflowDefinitions(UUID userId, WorkflowPermission workflowPermission) {
+        String sql = """
+                SELECT
+                    wd.workflow_id,
+                    wd.name,
+                    wd.version,
+                    wd.creation_time,
+                    wd.update_time,
+                    wd.workflow_definition,
+                    wd.workflow_layout
+                FROM workflow_definitions wd
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM effective_workflow_permissions ewp
+                    WHERE ewp.workflow_id = wd.workflow_id
+                        AND ewp.user_id = ?
+                        AND ewp.workflow_permission = ?
+                )
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, userId);
+            statement.setString(2, String.valueOf(workflowPermission));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<StoredWorkflowDefinition> storedWorkflowDefinitions = new ArrayList<>();
+
+                while(resultSet.next()) {
+                    storedWorkflowDefinitions.add(mapWorkflowDefinition(resultSet));
+                }
+
+                return storedWorkflowDefinitions;
+            }
+        } catch (SQLException sqlException) {
+            throw new AuthorizationStorageException(sqlException.getMessage(), sqlException);
         }
     }
 
