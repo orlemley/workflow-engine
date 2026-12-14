@@ -7,8 +7,11 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import workflow.web.exceptions.notfound.CompiledWorkflowNotFoundException;
+import workflow.web.exceptions.notfound.SpaceNotFoundException;
 import workflow.web.exceptions.notfound.WorkflowNotFoundException;
 import workflow.web.exceptions.notfound.WorkflowRunNotFoundException;
+import workflow.web.exceptions.versionconflict.SpaceVersionConflictException;
+import workflow.web.exceptions.versionconflict.WorkflowVersionConflictException;
 import workflow.web.persistence.workflow.WorkflowDefinitionStorageException;
 
 import java.util.HashMap;
@@ -109,6 +112,24 @@ public class ApiExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.NOT_FOUND)
+                .body(apiErrorResponse);
+    }
+
+    @ExceptionHandler(SpaceNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleSpaceNotFoundException(SpaceNotFoundException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("SPACE_NOT_FOUND", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.NOT_FOUND)
+                .body(apiErrorResponse);
+    }
+
+    @ExceptionHandler(SpaceVersionConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleSpaceVersionConflictException(SpaceVersionConflictException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("SPACE_VERSION_CONFLICT", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
                 .body(apiErrorResponse);
     }
 }

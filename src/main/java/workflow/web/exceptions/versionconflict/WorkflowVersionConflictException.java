@@ -1,4 +1,4 @@
-package workflow.web.exceptions;
+package workflow.web.exceptions.versionconflict;
 
 public class WorkflowVersionConflictException extends RuntimeException {
     public WorkflowVersionConflictException(String workflowId, long expectedVersion) {
