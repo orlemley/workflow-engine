@@ -2,12 +2,13 @@ package workflow.web.persistence.workflow;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import workflow.web.dto.workflow.CreateWorkflowRequest;
-import workflow.web.dto.workflow.UpdateWorkflowRequest;
-import workflow.web.dto.workflow.WorkflowDefinitionDto;
-import workflow.web.dto.workflow.WorkflowLayoutDto;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import workflow.web.dto.workflow.*;
+import workflow.web.persistence.PersistenceUtilities;
+import workflow.web.persistence.UpdateStatus;
 import workflow.web.persistence.authorization.AuthorizationStorageException;
 import workflow.web.persistence.authorization.WorkflowPermission;
+import workflow.web.persistence.authorization.WorkflowRole;
 
 import javax.sql.DataSource;
 import java.sql.*;
@@ -32,7 +33,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
     }
 
     @Override
-    public StoredWorkflowDefinition createWorkflowDefinition(CreateWorkflowRequest createWorkflowRequest) {
+    public StoredWorkflowDefinition createWorkflowDefinition(CreateWorkflowRequest createWorkflowRequest, String resolvedSpaceId) {
         String sql = """
                 INSERT INTO workflow_definitions (
                     workflow_id,
@@ -41,9 +42,10 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     creation_time,
                     update_time,
                     workflow_definition,
-                    workflow_layout
+                    workflow_layout,
+                    space_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
                 RETURNING
                     workflow_id,
                     name,
@@ -51,7 +53,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     creation_time,
                     update_time,
                     workflow_definition,
-                    workflow_layout
+                    workflow_layout,
+                    space_id
                 """;
 
         String workflowId = UUID.randomUUID().toString();
@@ -73,10 +76,9 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
         String name = createWorkflowRequest.name;
         long version = 1L;
 
-        try (
-                Connection connection = dataSource.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)
-        ) {
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, workflowId);
             statement.setString(2, name);
             statement.setLong(3, version);
@@ -84,6 +86,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
             statement.setObject(5, currentTime.atOffset(ZoneOffset.UTC));
             statement.setString(6, workflowDefinitionJson);
             statement.setString(7, workflowLayoutJson);
+            statement.setString(8, resolvedSpaceId);
 
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!(resultSet.next())) {
@@ -94,6 +97,42 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
             }
         } catch (SQLException sqlException) {
             throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
+    public UserWorkflowRoleIds createUserWorkflowRole(CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest) {
+        String sql = """
+                INSERT INTO user_workflows (user_id, workflow_id, role)
+                VALUES (?, ?, ?)
+                RETURNING user_id, workflow_id, role
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, createUserWorkflowRoleRequest.userId);
+            statement.setString(2, createUserWorkflowRoleRequest.workflowId);
+            statement.setString(3, String.valueOf(createUserWorkflowRoleRequest.workflowRole));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
+                    // Should never happen because JDBC should throw SQLException on a conflict
+                    throw new IllegalStateException("Could not create workflow");
+                }
+
+                return new UserWorkflowRoleIds(
+                        resultSet.getObject("user_id", UUID.class),
+                        resultSet.getString("workflow_id"),
+                        WorkflowRole.valueOf(resultSet.getString("role"))
+                );
+            }
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
@@ -107,7 +146,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     creation_time,
                     update_time,
                     workflow_definition,
-                    workflow_layout
+                    workflow_layout,
+                    space_id
                 FROM workflow_definitions
                 WHERE workflow_id = ?
                 """;
@@ -139,7 +179,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     creation_time,
                     update_time,
                     workflow_definition,
-                    workflow_layout
+                    workflow_layout,
+                    space_id
                 FROM workflow_definitions
                 """;
 
@@ -173,7 +214,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     wd.creation_time,
                     wd.update_time,
                     wd.workflow_definition,
-                    wd.workflow_layout
+                    wd.workflow_layout,
+                    wd.space_id
                 FROM workflow_definitions wd
                 WHERE EXISTS (
                     SELECT 1
@@ -223,7 +265,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     creation_time,
                     update_time,
                     workflow_definition,
-                    workflow_layout
+                    workflow_layout,
+                    space_id
                 """;
 
         String failureReasonSql = """
@@ -304,6 +347,37 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
         }
     }
 
+    @Override
+    public List<UserWorkflowRoles> getWorkflowRoles(String workflowId) {
+        String sql = """
+                SELECT u.user_id, u.user_name, ARRAY_AGG(uw.role) AS roles
+                FROM user_workflows uw
+                INNER JOIN users u
+                    ON uw.user_id = u.user_id
+                WHERE uw.workflow_id = ?
+                GROUP BY u.user_id, u.user_name
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setString(1, workflowId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<UserWorkflowRoles> usersWorkflowRoles = new ArrayList<>();
+
+                while(resultSet.next()) {
+                    usersWorkflowRoles.add(mapUserWorkflowRoles(resultSet));
+                }
+
+                return usersWorkflowRoles;
+            }
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
     private StoredWorkflowDefinition mapWorkflowDefinition(ResultSet resultSet) {
         try {
             String workflowDefinitionJson = resultSet.getString("workflow_definition");
@@ -326,7 +400,20 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     resultSet.getObject("creation_time", OffsetDateTime.class).toInstant(),
                     resultSet.getObject("update_time", OffsetDateTime.class).toInstant(),
                     workflowDefinition,
-                    workflowLayout
+                    workflowLayout,
+                    resultSet.getString("space_id")
+            );
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    private UserWorkflowRoles mapUserWorkflowRoles(ResultSet resultSet) {
+        try {
+            return new UserWorkflowRoles(
+                    resultSet.getObject("user_id", UUID.class),
+                    resultSet.getString("user_name"),
+                    PersistenceUtilities.getRoleList(resultSet.getArray("roles"), WorkflowRole.class)
             );
         } catch (SQLException sqlException) {
             throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);

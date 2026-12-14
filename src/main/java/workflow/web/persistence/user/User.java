@@ -6,15 +6,27 @@ public class User {
     private final UUID userId;
     private final String issuer;
     private final String subject;
+    private final String userName;
+    private final String defaultSpaceId;
 
-    public User(UUID userId, String issuer, String subject) {
+    public User(UUID userId, String issuer, String subject, String userName, String defaultSpaceId) {
         if (userId == null) {
             throw new IllegalArgumentException("User id cannot be null");
+        }
+
+        if (userName == null || userName.isBlank()) {
+            throw new IllegalArgumentException("User name cannot be null or blank");
+        }
+
+        if (defaultSpaceId == null || defaultSpaceId.isBlank()) {
+            throw new IllegalArgumentException("Default space id cannot be null or blank");
         }
 
         this.userId = userId;
         this.issuer = issuer;
         this.subject = subject;
+        this.userName = userName;
+        this.defaultSpaceId = defaultSpaceId;
     }
 
     public UUID getUserId() {
@@ -27,5 +39,13 @@ public class User {
 
     public String getSubject() {
         return subject;
+    }
+
+    public String getUserName() {
+        return userName;
+    }
+
+    public String getDefaultSpaceId() {
+        return defaultSpaceId;
     }
 }

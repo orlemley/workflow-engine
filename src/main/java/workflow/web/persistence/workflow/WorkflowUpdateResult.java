@@ -1,12 +1,14 @@
 package workflow.web.persistence.workflow;
 
+import workflow.web.persistence.UpdateStatus;
+
 public class WorkflowUpdateResult {
     private final StoredWorkflowDefinition storedWorkflowDefinition;
     private final UpdateStatus updateStatus;
 
     public WorkflowUpdateResult(StoredWorkflowDefinition storedWorkflowDefinition, UpdateStatus updateStatus) {
-        if (storedWorkflowDefinition == null) {
-            throw new IllegalArgumentException("Stored workflow definition cannot be null");
+        if (storedWorkflowDefinition == null && updateStatus == UpdateStatus.UPDATED) {
+            throw new IllegalArgumentException("Stored workflow definition cannot be null when updated status is UPDATED");
         }
 
         if (updateStatus == null) {

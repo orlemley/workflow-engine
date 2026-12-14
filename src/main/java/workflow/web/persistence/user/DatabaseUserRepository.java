@@ -1,10 +1,14 @@
 package workflow.web.persistence.user;
 
+import org.springframework.jdbc.datasource.DataSourceUtils;
+
 import javax.sql.DataSource;
+import javax.xml.crypto.Data;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Optional;
 import java.util.UUID;
 
 public class DatabaseUserRepository implements UserRepository {
@@ -25,7 +29,12 @@ public class DatabaseUserRepository implements UserRepository {
         }
 
         String sql = """
-                SELECT user_id, issuer, subject
+                SELECT
+                    user_id,
+                    issuer,
+                    subject,
+                    user_name,
+                    default_space_id
                 FROM users
                 WHERE issuer = ?
                     AND subject = ?
@@ -51,7 +60,49 @@ public class DatabaseUserRepository implements UserRepository {
     }
 
     @Override
-    public void createUserIfDoesNotExist(String issuer, String subject) {
+    public Optional<User> findUserByIdentity(String issuer, String subject) {
+        if (issuer == null || issuer.isBlank()) {
+            throw new IllegalArgumentException("Issuer cannot be null or blank");
+        }
+
+        if (subject == null || subject.isBlank()) {
+            throw new IllegalArgumentException("Subject cannot be null or blank");
+        }
+
+        String sql = """
+                SELECT
+                    user_id,
+                    issuer,
+                    subject,
+                    user_name,
+                    default_space_id
+                FROM users
+                WHERE issuer = ?
+                    AND subject = ?
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql);) {
+            statement.setString(1, issuer);
+            statement.setString(2, subject);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
+                    return Optional.empty();
+                }
+
+                return Optional.of(mapUser(resultSet));
+            }
+        } catch (SQLException sqlException) {
+            throw new UserStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
+    public void createUserIfDoesNotExist(String issuer, String subject, String userName, String defaultSpaceId) {
         if (issuer == null || issuer.isBlank()) {
             throw new IllegalArgumentException("Issue cannot be null or blank");
         }
@@ -60,25 +111,42 @@ public class DatabaseUserRepository implements UserRepository {
             throw new IllegalArgumentException("Subject cannot be null or blank");
         }
 
+        if (userName == null || userName.isBlank()) {
+            throw new IllegalArgumentException("User name cannot be null or blank");
+        }
+
+        if (defaultSpaceId == null || defaultSpaceId.isBlank()) {
+            throw new IllegalArgumentException("Default space id cannot be null or blank");
+        }
+
         String sql = """
-                INSERT INTO users (user_id, issuer, subject)
-                VALUES = (?, ?, ?)
+                INSERT INTO users (
+                    user_id,
+                    issuer,
+                    subject,
+                    user_name,
+                    default_space_id
+                )
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (issuer, subject) DO NOTHING
                 """;
 
-        try (
-                Connection connection = dataSource.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)
-        ) {
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             UUID userId = UUID.randomUUID();
 
             statement.setObject(1, userId);
             statement.setString(2, issuer);
             statement.setString(3, subject);
+            statement.setString(4, userName);
+            statement.setString(5, defaultSpaceId);
 
             statement.executeUpdate();
         } catch (SQLException sqlException) {
             throw new UserStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
@@ -87,7 +155,9 @@ public class DatabaseUserRepository implements UserRepository {
             return new User(
                     resultSet.getObject("user_id", UUID.class),
                     resultSet.getString("issuer"),
-                    resultSet.getString("subject")
+                    resultSet.getString("subject"),
+                    resultSet.getString("user_name"),
+                    null
             );
         } catch (SQLException sqlException) {
             throw new UserStorageException(sqlException.getMessage(), sqlException);

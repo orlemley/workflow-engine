@@ -1,5 +1,6 @@
 package workflow.web.persistence.workflow;
 
+import workflow.web.dto.workflow.CreateUserWorkflowRoleRequest;
 import workflow.web.dto.workflow.CreateWorkflowRequest;
 import workflow.web.dto.workflow.UpdateWorkflowRequest;
 import workflow.web.persistence.authorization.WorkflowPermission;
@@ -10,7 +11,12 @@ import java.util.UUID;
 
 public interface WorkflowDefinitionRepository {
     StoredWorkflowDefinition createWorkflowDefinition(
-            CreateWorkflowRequest createWorkflowRequest
+            CreateWorkflowRequest createWorkflowRequest,
+            String resolvedSpaceId
+    );
+
+    UserWorkflowRoleIds createUserWorkflowRole(
+            CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest
     );
 
     Optional<StoredWorkflowDefinition> findWorkflowDefinition(
@@ -30,6 +36,10 @@ public interface WorkflowDefinitionRepository {
     );
 
     boolean deleteWorkflowDefinition(
+            String workflowId
+    );
+
+    List<UserWorkflowRoles> getWorkflowRoles(
             String workflowId
     );
 }

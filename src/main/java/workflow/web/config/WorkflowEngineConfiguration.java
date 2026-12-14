@@ -13,6 +13,8 @@ import workflow.engine.task.TaskRegistry;
 import workflow.engine.task.tasks.DefaultTaskRegistryCreator;
 import workflow.web.persistence.authorization.AuthorizationRepository;
 import workflow.web.persistence.authorization.DatabaseAuthorizationRepository;
+import workflow.web.persistence.space.DatabaseSpaceRepository;
+import workflow.web.persistence.space.SpaceRepository;
 import workflow.web.persistence.user.DatabaseUserRepository;
 import workflow.web.persistence.user.UserRepository;
 import workflow.web.persistence.workflow.DatabaseWorkflowDefinitionRepository;
@@ -71,5 +73,10 @@ public class WorkflowEngineConfiguration {
     @Bean
     public AuthorizationRepository authorizationRepository(DataSource dataSource) {
         return new DatabaseAuthorizationRepository(dataSource);
+    }
+
+    @Bean
+    public SpaceRepository spaceRepository(DataSource dataSource) {
+        return new DatabaseSpaceRepository(dataSource);
     }
 }
