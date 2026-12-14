@@ -617,16 +617,21 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
 
         String sql = """
                 SELECT
-                    workflow_run_id,
-                    compiled_workflow_id,
-                    workflow_run_status,
-                    creation_time,
-                    start_time,
-                    completion_time,
-                    cancellation_reason,
-                    version
-                FROM workflow_runs
-                WHERE workflow_id = ANY(?)
+                    wr.workflow_run_id,
+                    wr.compiled_workflow_id,
+                    wr.workflow_run_status,
+                    wr.creation_time,
+                    wr.start_time,
+                    wr.completion_time,
+                    wr.cancellation_reason,
+                    wr.version
+                FROM workflow_runs wr
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM compiled_workflows cw
+                    WHERE cw.compiled_workflow_id = wr.compiled_workflow_id
+                        AND cw.workflow_id = ANY(?)
+                )
                 """;
 
         try (
