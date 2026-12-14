@@ -1,0 +1,45 @@
+package workflow.web.controllers;
+
+import org.springframework.web.bind.annotation.*;
+import workflow.web.dto.space.CreateSpaceRequest;
+import workflow.web.dto.space.SpaceResponse;
+import workflow.web.dto.space.UpdateSpaceRequest;
+import workflow.web.dto.space.UserSpaceRolesResponse;
+import workflow.web.services.SpaceService;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/spaces")
+public class SpaceController {
+    private final SpaceService spaceService;
+
+    public SpaceController(SpaceService spaceService) {
+        this.spaceService = spaceService;
+    }
+
+    @GetMapping("/{spaceId}")
+    public SpaceResponse getSpace(@PathVariable String spaceId) {
+        return spaceService.getSpace(spaceId);
+    }
+
+    @PostMapping
+    public SpaceResponse createSpace(@RequestBody CreateSpaceRequest createSpaceRequest) {
+        return spaceService.createSpace(createSpaceRequest);
+    }
+
+    @PutMapping("/{spaceId}")
+    public SpaceResponse updateSpace(@PathVariable String spaceId, @RequestBody UpdateSpaceRequest updateSpaceRequest) {
+        return spaceService.updateSpace(spaceId, updateSpaceRequest);
+    }
+
+    @DeleteMapping("/{spaceId}")
+    public boolean deleteSpace(@PathVariable String spaceId) {
+        return spaceService.deleteSpace(spaceId);
+    }
+
+    @GetMapping("/{spaceId}/user-roles")
+    public List<UserSpaceRolesResponse> getSpaceRoles(@PathVariable String spaceId) {
+        return spaceService.getSpaceRoles(spaceId);
+    }
+}
