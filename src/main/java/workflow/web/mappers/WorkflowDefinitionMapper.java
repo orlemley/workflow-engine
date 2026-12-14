@@ -11,6 +11,7 @@ import workflow.engine.workflow.TaskDefinition;
 import workflow.engine.workflow.WorkflowDefinition;
 import workflow.web.dto.DependencyDto;
 import workflow.web.dto.workflow.*;
+import workflow.web.persistence.workflow.UserWorkflowRoles;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -295,5 +296,13 @@ public class WorkflowDefinitionMapper {
             default:
                 throw new IllegalArgumentException("Unknown condition operator: " + conditionOperator);
         }
+    }
+
+    public UserWorkflowRolesResponse convertToUserWorkflowRolesResponse(UserWorkflowRoles userWorkflowRoles) {
+        return new UserWorkflowRolesResponse(
+                userWorkflowRoles.getUserId(),
+                userWorkflowRoles.getUserName(),
+                userWorkflowRoles.getWorkflowRoles()
+        );
     }
 }

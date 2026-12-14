@@ -10,8 +10,9 @@ public class WorkflowResponse {
     public Instant updateTime;
     public WorkflowDefinitionDto workflowDefinition;
     public WorkflowLayoutDto workflowLayout;
+    public String spaceId;
 
-    public WorkflowResponse(String id, String name, long version, Instant creationTime, Instant updateTime, WorkflowDefinitionDto workflowDefinition, WorkflowLayoutDto workflowLayout) {
+    public WorkflowResponse(String id, String name, long version, Instant creationTime, Instant updateTime, WorkflowDefinitionDto workflowDefinition, WorkflowLayoutDto workflowLayout, String spaceId) {
         this.id = id;
         this.name = name;
         this.version = version;
@@ -19,5 +20,6 @@ public class WorkflowResponse {
         this.updateTime = updateTime;
         this.workflowDefinition = workflowDefinition;
         this.workflowLayout = workflowLayout;
+        this.spaceId = spaceId;
     }
 }

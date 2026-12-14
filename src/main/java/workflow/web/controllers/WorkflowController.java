@@ -4,7 +4,6 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.*;
-import workflow.web.exceptions.CouldNotCompileException;
 import workflow.web.services.WorkflowService;
 
 import java.util.List;
@@ -54,5 +53,10 @@ public class WorkflowController {
         CompiledWorkflowResponse compiledWorkflowResponse = workflowService.compileWorkflow(workflowId, compileWorkflowRequest.expectedVersion);
 
         return compiledWorkflowResponse;
+    }
+
+    @GetMapping("/{workflowId}/user-roles")
+    public List<UserWorkflowRolesResponse> getWorkflowRoles(@PathVariable String workflowId) {
+        return workflowService.getWorkflowRoles(workflowId);
     }
 }

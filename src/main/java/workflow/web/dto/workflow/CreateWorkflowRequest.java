@@ -11,8 +11,12 @@ public class CreateWorkflowRequest {
     public WorkflowDefinitionDto workflowDefinition;
     public WorkflowLayoutDto workflowLayout;
 
-    public CreateWorkflowRequest(String name, WorkflowDefinitionDto workflowDefinition, WorkflowLayoutDto workflowLayout) {
+    // nullable
+    public String spaceId;
+
+    public CreateWorkflowRequest(String name, String spaceId, WorkflowDefinitionDto workflowDefinition, WorkflowLayoutDto workflowLayout) {
         this.name = name;
+        this.spaceId = spaceId;
         this.workflowDefinition = workflowDefinition;
         this.workflowLayout = workflowLayout;
     }
