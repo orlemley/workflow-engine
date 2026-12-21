@@ -378,6 +378,30 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
         }
     }
 
+    // Use only for desktop version
+    // Do not use on database with multiple users
+    @Override
+    public int addDefaultSpaceIdToWorkflows(String spaceId) {
+        String sql = """
+                UPDATE workflow_definitions
+                SET space_id = ?
+                WHERE space_id = NULL
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, spaceId);
+
+            int updated = statement.executeUpdate();
+            return updated;
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
     private StoredWorkflowDefinition mapWorkflowDefinition(ResultSet resultSet) {
         try {
             String workflowDefinitionJson = resultSet.getString("workflow_definition");

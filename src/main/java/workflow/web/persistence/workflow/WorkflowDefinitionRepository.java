@@ -42,4 +42,8 @@ public interface WorkflowDefinitionRepository {
     List<UserWorkflowRoles> getWorkflowRoles(
             String workflowId
     );
+
+    int addDefaultSpaceIdToWorkflows(
+            String spaceId
+    );
 }

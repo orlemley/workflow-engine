@@ -9,10 +9,8 @@ import workflow.web.persistence.UpdateStatus;
 import workflow.web.persistence.authorization.SpaceRole;
 
 import javax.sql.DataSource;
-import javax.xml.crypto.Data;
 import java.sql.*;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class DatabaseSpaceRepository implements SpaceRepository {
     private final DataSource dataSource;
@@ -225,6 +223,33 @@ public class DatabaseSpaceRepository implements SpaceRepository {
             }
         } catch (SQLException sqlException) {
             throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    @Override
+    public boolean hasSpaceRole(UUID userId, String spaceId, SpaceRole spaceRole) {
+        String sql = """
+                SELECT 1
+                FROM user_spaces
+                WHERE user_id = ?
+                    AND space_id = ?
+                    AND role = ?
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, userId);
+            statement.setString(2, spaceId);
+            statement.setString(3, String.valueOf(spaceRole));
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next();
+            }
+        } catch (SQLException sqlException) {
+            throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
