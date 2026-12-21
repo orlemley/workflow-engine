@@ -3,6 +3,8 @@ package workflow.web.services.users;
 import org.springframework.transaction.annotation.Transactional;
 import workflow.web.dto.space.CreateSpaceRequest;
 import workflow.web.dto.space.CreateUserSpaceRoleRequest;
+import workflow.web.dto.user.UserResponse;
+import workflow.web.mappers.UserMapper;
 import workflow.web.persistence.authorization.SpaceRole;
 import workflow.web.persistence.space.Space;
 import workflow.web.persistence.space.SpaceRepository;
@@ -17,8 +19,9 @@ public class UserService {
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
     private final SpaceRepository spaceRepository;
+    private final UserMapper userMapper;
 
-    public UserService(UserRepository userRepository, CurrentUserProvider currentUserProvider, SpaceRepository spaceRepository) {
+    public UserService(UserRepository userRepository, CurrentUserProvider currentUserProvider, SpaceRepository spaceRepository, UserMapper userMapper) {
         if (userRepository == null) {
             throw new IllegalArgumentException("User repository cannot be null");
         }
@@ -31,17 +34,22 @@ public class UserService {
             throw new IllegalArgumentException("Space repository cannot be null");
         }
 
+        if (userMapper == null) {
+            throw new IllegalArgumentException("User mapper cannot be null");
+        }
+
         this.userRepository = userRepository;
         this.currentUserProvider = currentUserProvider;
         this.spaceRepository = spaceRepository;
+        this.userMapper = userMapper;
     }
 
     @Transactional
-    public User createUserIfDoesNotExist(String issuer, String subject, String userName) {
+    public UserResponse createUserIfDoesNotExist(String issuer, String subject, String userName) {
         Optional<User> optionalUser = userRepository.findUserByIdentity(issuer, subject);
 
         if (optionalUser.isPresent()) {
-            return optionalUser.get();
+            return userMapper.convertToUserResponse(optionalUser.get());
         }
 
         Space space = spaceRepository.createSpace(new CreateSpaceRequest("Default"));
@@ -55,6 +63,10 @@ public class UserService {
 
         spaceRepository.createUserSpaceRole(new CreateUserSpaceRoleRequest(userId, spaceId, SpaceRole.OWNER));
 
-        return user;
+        return userMapper.convertToUserResponse(user);
+    }
+
+    public UserResponse getCurrentUser() {
+        return userMapper.convertToUserResponse(currentUserProvider.getCurrentUser());
     }
 }

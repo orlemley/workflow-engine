@@ -259,6 +259,7 @@ function startBackend(databasePort, backendPort) {
             windowsHide: true,
             env: {
                 ...process.env,
+                SPRING_PROFILES_ACTIVE: "desktop",
                 SERVER_ADDRESS: "127.0.0.1",
                 SERVER_PORT: String(backendPort),
                 SPRING_DATASOURCE_URL: `jdbc:postgresql://127.0.0.1:${databasePort}/workflow_engine`,
@@ -298,10 +299,16 @@ async function waitForBackend(backendPort, timeoutMs = 30000) {
         }
 
         try {
-            const response = await fetch(`http://127.0.0.1:${backendPort}/`);
+            const response = await fetch(
+                `http://127.0.0.1:${backendPort}/actuator/health/readiness`,
+                {redirect: "error"});
 
             if (response.ok) {
-                return;
+                const health = await response.json()
+
+                if (health.status === "UP") {
+                    return;
+                }
             }
         } catch {
 
