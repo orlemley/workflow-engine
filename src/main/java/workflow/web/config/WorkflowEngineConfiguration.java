@@ -3,6 +3,7 @@ package workflow.web.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.WorkflowEngineBuilder;
 import workflow.engine.hash.CompiledWorkflowHasher;
@@ -10,6 +11,8 @@ import workflow.engine.state.ExecutionStateManager;
 import workflow.engine.state.database.CompiledValueJsonConverter;
 import workflow.engine.state.database.DatabaseExecutionStateManager;
 import workflow.engine.task.TaskRegistry;
+import workflow.engine.task.TaskRegistryBuilder;
+import workflow.engine.task.TaskTypeRegistration;
 import workflow.engine.task.tasks.DefaultTaskRegistryCreator;
 import workflow.web.persistence.authorization.AuthorizationRepository;
 import workflow.web.persistence.authorization.DatabaseAuthorizationRepository;
@@ -26,8 +29,29 @@ import java.time.Clock;
 @Configuration
 public class WorkflowEngineConfiguration {
     @Bean
-    public TaskRegistry taskRegistry() {
+    @Profile("desktop")
+    public TaskRegistry desktopTaskRegistry() {
         return (new DefaultTaskRegistryCreator()).createRegistry();
+    }
+
+    @Bean
+    @Profile("server")
+    public TaskRegistry serverTaskRegistry() {
+        TaskRegistry defaultTaskRegistry = new DefaultTaskRegistryCreator().createRegistry();
+
+        TaskRegistryBuilder taskRegistryBuilder = new TaskRegistryBuilder();
+
+        for (TaskTypeRegistration<?, ?> registration : defaultTaskRegistry.getRegistrations()) {
+            String taskTypeName = registration.getType().getName();
+
+            if (taskTypeName.equals("file.read") || taskTypeName.equals("file.write")) {
+                continue;
+            }
+
+            taskRegistryBuilder.register(registration);
+        }
+
+        return taskRegistryBuilder.buildTaskRegistry();
     }
 
     @Bean
