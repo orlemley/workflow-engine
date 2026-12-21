@@ -10,26 +10,26 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.stereotype.Component;
-import workflow.web.persistence.user.UserRepository;
+import workflow.web.services.users.UserService;
 
 import java.io.IOException;
 
 @Component
 public class OidcLoginSuccessResponder extends SavedRequestAwareAuthenticationSuccessHandler {
     private static final Logger log = LoggerFactory.getLogger(OidcLoginSuccessResponder.class);
-    private final UserRepository userRepository;
+    private final UserService userService;
     private final SecurityContextLogoutHandler securityContextLogoutHandler;
 
-    public OidcLoginSuccessResponder(UserRepository userRepository, SecurityContextLogoutHandler securityContextLogoutHandler) {
-        if (userRepository == null) {
-            throw new IllegalArgumentException("User repository cannot be null");
+    public OidcLoginSuccessResponder(UserService userService, SecurityContextLogoutHandler securityContextLogoutHandler) {
+        if (userService == null) {
+            throw new IllegalArgumentException("User service cannot be null");
         }
 
         if (securityContextLogoutHandler == null) {
             throw new IllegalArgumentException("Security context logout handler cannot be null");
         }
 
-        this.userRepository = userRepository;
+        this.userService = userService;
         this.securityContextLogoutHandler = securityContextLogoutHandler;
     }
 
@@ -40,7 +40,18 @@ public class OidcLoginSuccessResponder extends SavedRequestAwareAuthenticationSu
 
             if (principalObject instanceof OidcUser) {
                 OidcUser principal = (OidcUser) principalObject;
-                userRepository.createUserIfDoesNotExist(principal.getIssuer().toString(), principal.getSubject());
+
+                String userName = principal.getFullName();
+
+                if (userName == null || userName.isBlank()) {
+                    userName = principal.getPreferredUsername();
+                }
+
+                if (userName == null || userName.isBlank()) {
+                    userName = "User";
+                }
+
+                userService.createUserIfDoesNotExist(principal.getIssuer().toString(), principal.getSubject(), userName);
             } else {
                 throw new IllegalStateException("Authentication principal was not an OIDC principal");
             }

@@ -1,4 +1,4 @@
-package workflow.web.services;
+package workflow.web.services.users;
 
 import org.springframework.stereotype.Service;
 import workflow.web.exceptions.AuthorizationDeclinedException;

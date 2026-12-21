@@ -1,27 +1,31 @@
-package workflow.web.services;
+package workflow.web.services.resources;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.state.CompiledWorkflowSnapshot;
 import workflow.engine.workflow.WorkflowDefinition;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.*;
+import workflow.web.exceptions.AuthorizationDeclinedException;
 import workflow.web.exceptions.CouldNotCompileException;
 import workflow.web.exceptions.notfound.WorkflowNotFoundException;
-import workflow.web.exceptions.WorkflowVersionConflictException;
+import workflow.web.exceptions.versionconflict.WorkflowVersionConflictException;
 import workflow.web.mappers.CompiledWorkflowMapper;
 import workflow.web.mappers.WorkflowDefinitionMapper;
 import workflow.web.persistence.authorization.WorkflowPermission;
+import workflow.web.persistence.authorization.WorkflowRole;
 import workflow.web.persistence.workflow.StoredWorkflowDefinition;
-import workflow.web.persistence.workflow.UpdateStatus;
+import workflow.web.persistence.UpdateStatus;
+import workflow.web.persistence.workflow.UserWorkflowRoles;
 import workflow.web.persistence.workflow.WorkflowDefinitionRepository;
 import workflow.web.persistence.workflow.WorkflowUpdateResult;
 import workflow.web.security.CurrentUserProvider;
+import workflow.web.services.users.AuthorizationService;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 @Service
 public class WorkflowService {
@@ -65,8 +69,15 @@ public class WorkflowService {
         this.currentUserProvider = currentUserProvider;
     }
 
+    @Transactional
     public WorkflowResponse createWorkflow(CreateWorkflowRequest createWorkflowRequest) {
-        StoredWorkflowDefinition storedWorkflowDefinition = workflowDefinitionRepository.createWorkflowDefinition(createWorkflowRequest);
+        String requestSpaceId = createWorkflowRequest.spaceId;
+        String defaultSpaceId = currentUserProvider.getCurrentUser().getDefaultSpaceId();
+        String resolvedSpaceId = requestSpaceId == null ? defaultSpaceId : requestSpaceId;
+
+        StoredWorkflowDefinition storedWorkflowDefinition = workflowDefinitionRepository.createWorkflowDefinition(createWorkflowRequest, resolvedSpaceId);
+
+        workflowDefinitionRepository.createUserWorkflowRole(new CreateUserWorkflowRoleRequest(currentUserProvider.getCurrentUser().getUserId(), storedWorkflowDefinition.getId(), WorkflowRole.ADMIN));
 
         return convertToWorkflowResponse(storedWorkflowDefinition);
     }
@@ -102,7 +113,11 @@ public class WorkflowService {
 
     public WorkflowResponse saveWorkflow(String workflowId, UpdateWorkflowRequest saveWorkflowRequest) {
         if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.EDIT))) {
-            throw new WorkflowNotFoundException(workflowId);
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to edit this workflow");
+            } else {
+                throw new WorkflowNotFoundException(workflowId);
+            }
         }
 
         WorkflowUpdateResult workflowUpdateResult = workflowDefinitionRepository.updateWorkflowDefinition(workflowId, saveWorkflowRequest);
@@ -123,7 +138,11 @@ public class WorkflowService {
 
     public boolean deleteWorkflow(String workflowId) {
         if (!authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.DELETE)) {
-            throw new WorkflowNotFoundException(workflowId);
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to delete this workflow");
+            } else {
+                throw new WorkflowNotFoundException(workflowId);
+            }
         }
 
         boolean deleted = workflowDefinitionRepository.deleteWorkflowDefinition(workflowId);
@@ -133,7 +152,11 @@ public class WorkflowService {
 
     public CompiledWorkflowResponse compileWorkflow(String workflowId, long expectedVersion) {
         if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.COMPILE))) {
-            throw new WorkflowNotFoundException(workflowId);
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to compile this workflow");
+            } else {
+                throw new WorkflowNotFoundException(workflowId);
+            }
         }
 
         Optional<StoredWorkflowDefinition> optionalStoredWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinition(workflowId);
@@ -161,6 +184,22 @@ public class WorkflowService {
         return compiledWorkflowMapper.convertToCompiledWorkflowResponse(compiledWorkflowSnapshot);
     }
 
+    public List<UserWorkflowRolesResponse> getWorkflowRoles(String workflowId) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.MANAGE_PERMISSIONS))) {
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to manage permissions for this workflow");
+            } else {
+                throw new WorkflowNotFoundException(workflowId);
+            }
+        }
+
+        List<UserWorkflowRoles> usersWorkflowRoles = workflowDefinitionRepository.getWorkflowRoles(workflowId);
+
+        return usersWorkflowRoles.stream()
+                .map(workflowDefinitionMapper::convertToUserWorkflowRolesResponse)
+                .toList();
+    }
+
     private WorkflowResponse convertToWorkflowResponse(StoredWorkflowDefinition storedWorkflowDefinition) {
         return new WorkflowResponse(
                 storedWorkflowDefinition.getId(),
@@ -169,7 +208,8 @@ public class WorkflowService {
                 storedWorkflowDefinition.getCreationTime(),
                 storedWorkflowDefinition.getUpdateTime(),
                 storedWorkflowDefinition.getWorkflowDefinition(),
-                storedWorkflowDefinition.getWorkflowLayout()
+                storedWorkflowDefinition.getWorkflowLayout(),
+                storedWorkflowDefinition.getSpaceId()
         );
     }
 
@@ -179,7 +219,8 @@ public class WorkflowService {
                 storedWorkflowDefinition.getName(),
                 storedWorkflowDefinition.getVersion(),
                 storedWorkflowDefinition.getCreationTime(),
-                storedWorkflowDefinition.getUpdateTime()
+                storedWorkflowDefinition.getUpdateTime(),
+                storedWorkflowDefinition.getSpaceId()
         );
     }
 }

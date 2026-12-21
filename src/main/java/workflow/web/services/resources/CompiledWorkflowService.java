@@ -1,20 +1,15 @@
-package workflow.web.services;
+package workflow.web.services.resources;
 
 import org.springframework.stereotype.Service;
 import workflow.engine.WorkflowEngine;
-import workflow.engine.compilation.CompiledTask;
-import workflow.engine.compilation.CompiledWorkflow;
 import workflow.engine.state.CompiledWorkflowSnapshot;
 import workflow.engine.state.CompiledWorkflowSummary;
-import workflow.engine.task.TaskType;
-import workflow.engine.workflow.Dependency;
-import workflow.web.dto.DependencyDto;
-import workflow.web.dto.compiledworkflow.CompiledTaskSummaryDto;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowSummaryResponse;
 import workflow.web.exceptions.notfound.CompiledWorkflowNotFoundException;
 import workflow.web.mappers.CompiledWorkflowMapper;
 import workflow.web.persistence.authorization.WorkflowPermission;
+import workflow.web.services.users.AuthorizationService;
 
 import java.util.*;
 

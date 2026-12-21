@@ -1,4 +1,4 @@
-package workflow.web.services;
+package workflow.web.services.resources;
 
 import org.springframework.stereotype.Service;
 import workflow.engine.task.TaskRegistry;

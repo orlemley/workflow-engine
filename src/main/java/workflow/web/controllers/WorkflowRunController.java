@@ -5,7 +5,7 @@ import workflow.web.dto.workflowrun.CancelWorkflowRunRequest;
 import workflow.web.dto.workflowrun.StartWorkflowRunRequest;
 import workflow.web.dto.workflowrun.WorkflowRunResponse;
 import workflow.web.dto.workflowrun.WorkflowRunSummaryResponse;
-import workflow.web.services.WorkflowRunService;
+import workflow.web.services.resources.WorkflowRunService;
 
 import java.util.List;
 

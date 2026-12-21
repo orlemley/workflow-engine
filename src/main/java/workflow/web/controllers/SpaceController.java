@@ -5,7 +5,7 @@ import workflow.web.dto.space.CreateSpaceRequest;
 import workflow.web.dto.space.SpaceResponse;
 import workflow.web.dto.space.UpdateSpaceRequest;
 import workflow.web.dto.space.UserSpaceRolesResponse;
-import workflow.web.services.SpaceService;
+import workflow.web.services.resources.SpaceService;
 
 import java.util.List;
 

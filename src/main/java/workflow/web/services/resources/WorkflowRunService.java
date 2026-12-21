@@ -1,19 +1,20 @@
-package workflow.web.services;
+package workflow.web.services.resources;
 
 import org.springframework.stereotype.Service;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.WorkflowRunOperationResult;
-import workflow.engine.state.CompiledWorkflowSnapshot;
 import workflow.engine.state.CompiledWorkflowSummary;
 import workflow.engine.state.WorkflowRunSnapshot;
 import workflow.web.dto.workflowrun.WorkflowRunResponse;
 import workflow.web.dto.workflowrun.WorkflowRunSummaryResponse;
+import workflow.web.exceptions.AuthorizationDeclinedException;
 import workflow.web.exceptions.CouldNotStartWorkflowRunException;
 import workflow.web.exceptions.WorkflowRunMissingCompiledWorkflowException;
 import workflow.web.exceptions.notfound.CompiledWorkflowNotFoundException;
 import workflow.web.exceptions.notfound.WorkflowRunNotFoundException;
 import workflow.web.mappers.WorkflowRunMapper;
 import workflow.web.persistence.authorization.WorkflowPermission;
+import workflow.web.services.users.AuthorizationService;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -54,7 +55,11 @@ public class WorkflowRunService {
         String workflowId = compiledWorkflowSummary.getWorkflowId();
 
         if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.EXECUTE) && authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ_RUNS))) {
-            throw new CompiledWorkflowNotFoundException(compiledWorkflowId);
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to start this workflow");
+            } else {
+                throw new CompiledWorkflowNotFoundException(compiledWorkflowId);
+            }
         }
 
         WorkflowRunOperationResult workflowRunOperationResult;
@@ -146,7 +151,7 @@ public class WorkflowRunService {
 
         String workflowId = compiledWorkflowSummary.getWorkflowId();
 
-        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.CANCEL_RUNS) && authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.CANCEL_RUNS))) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.CANCEL_RUNS) && authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ_RUNS))) {
             throw new WorkflowRunNotFoundException(workflowRunId);
         }
 

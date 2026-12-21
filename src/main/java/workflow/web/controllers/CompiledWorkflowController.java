@@ -3,7 +3,7 @@ package workflow.web.controllers;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import org.springframework.web.bind.annotation.*;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowSummaryResponse;
-import workflow.web.services.CompiledWorkflowService;
+import workflow.web.services.resources.CompiledWorkflowService;
 
 import java.util.List;
 

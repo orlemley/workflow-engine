@@ -1,7 +1,7 @@
 package workflow.web.controllers;
 
 import workflow.web.dto.tasktype.TaskTypeResponse;
-import workflow.web.services.TaskTypeService;
+import workflow.web.services.resources.TaskTypeService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;

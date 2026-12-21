@@ -4,7 +4,7 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.*;
-import workflow.web.services.WorkflowService;
+import workflow.web.services.resources.WorkflowService;
 
 import java.util.List;
 

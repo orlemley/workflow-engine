@@ -1,4 +1,4 @@
-package workflow.web.services;
+package workflow.web.services.resources;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,9 +15,11 @@ import workflow.web.persistence.space.SpaceRepository;
 import workflow.web.persistence.space.SpaceUpdateResult;
 import workflow.web.persistence.space.UserSpaceRoles;
 import workflow.web.security.CurrentUserProvider;
+import workflow.web.services.users.AuthorizationService;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class SpaceService {
