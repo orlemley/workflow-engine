@@ -53,10 +53,21 @@ public class TaskDispatcher implements AutoCloseable {
     }
 
     private void releaseWorkerCapacity() {
+        synchronized (this) {
+            workerCapacity.release();
+        }
+
+        // Capacity should always exist at this point anyway
+        requestNextWaitingWorkflowAdvanceIfCapacityExists();
+    }
+
+    public void requestNextWaitingWorkflowAdvanceIfCapacityExists() {
         String waitingWorkflowRunId = null;
 
         synchronized (this) {
-            workerCapacity.release();
+            if (workerCapacity.availablePermits() == 0) {
+                return;
+            }
 
             Iterator<String> iterator = waitingWorkflowRunIds.iterator();
 

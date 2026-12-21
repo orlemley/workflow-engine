@@ -64,7 +64,7 @@ public class WorkflowEngineBuilder {
         TaskScheduler taskScheduler = new TaskScheduler(clock, schedulerId, attemptLeasePolicy, successorProcessingLeasePolicy, new ConditionEvaluator(), taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
 
         ExecutorService advanceDispatcherExecutor = Executors.newFixedThreadPool(4);
-        WorkflowAdvanceDispatcher workflowAdvanceDispatcher = new WorkflowAdvanceDispatcher(advanceDispatcherExecutor, taskScheduler);
+        WorkflowAdvanceDispatcher workflowAdvanceDispatcher = new WorkflowAdvanceDispatcher(advanceDispatcherExecutor, taskScheduler, taskDispatcher);
 
         workflowWakeUpService.setWorkflowAdvanceDispatcher(workflowAdvanceDispatcher);
         taskDispatcher.setWorkflowAdvanceDispatcher(workflowAdvanceDispatcher);

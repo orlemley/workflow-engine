@@ -19,11 +19,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorkflowAdvanceDispatcherTest {
     private ExecutorService executorService;
     private TaskScheduler scheduler;
+    private TaskDispatcher taskDispatcher;
 
     @BeforeEach
     void setUp() {
         executorService = mock(ExecutorService.class);
         scheduler = mock(TaskScheduler.class);
+        taskDispatcher = mock(TaskDispatcher.class);
     }
 
     @Test
@@ -52,6 +54,7 @@ class WorkflowAdvanceDispatcherTest {
         runnableCaptor.getValue().run();
 
         verify(scheduler).advanceWorkflow("workflow-run-1");
+        verify(taskDispatcher).requestNextWaitingWorkflowAdvanceIfCapacityExists();
     }
 
     @Test
@@ -92,6 +95,7 @@ class WorkflowAdvanceDispatcherTest {
 
         // Both workflowAdvance() calls happen in the same call to runDrainLoop()
         verify(executorService, times(1)).execute(any(Runnable.class));
+        verify(taskDispatcher, times(1)).requestNextWaitingWorkflowAdvanceIfCapacityExists();
     }
 
     @Test
@@ -128,6 +132,8 @@ class WorkflowAdvanceDispatcherTest {
         verify(executorService).execute(runnableCaptor.capture());
 
         runnableCaptor.getValue().run();
+
+        verify(taskDispatcher).requestNextWaitingWorkflowAdvanceIfCapacityExists();
 
         workflowAdvanceDispatcher.requestAdvance("workflow-run-1");
 
@@ -175,6 +181,8 @@ class WorkflowAdvanceDispatcherTest {
 
         assertThrows(RejectedExecutionException.class, () -> workflowAdvanceDispatcher.requestAdvance("workflow-run-1"));
 
+        verifyNoInteractions(taskDispatcher);
+
         workflowAdvanceDispatcher.requestAdvance("workflow-run-1");
 
         verify(executorService, times(2)).execute(any(Runnable.class));
@@ -193,6 +201,8 @@ class WorkflowAdvanceDispatcherTest {
         verify(executorService).execute(runnableCaptor.capture());
 
         assertThrows(RuntimeException.class, () -> runnableCaptor.getValue().run());
+
+        verify(taskDispatcher).requestNextWaitingWorkflowAdvanceIfCapacityExists();
 
         workflowAdvanceDispatcher.requestAdvance("workflow-run-1");
 
@@ -235,7 +245,7 @@ class WorkflowAdvanceDispatcherTest {
     }
 
     private WorkflowAdvanceDispatcher createWorkflowAdvanceDispatcher() {
-        return new WorkflowAdvanceDispatcher(executorService, scheduler);
+        return new WorkflowAdvanceDispatcher(executorService, scheduler, taskDispatcher);
     }
 
     private WorkflowRunSnapshot createRunningWorkflowRun() {

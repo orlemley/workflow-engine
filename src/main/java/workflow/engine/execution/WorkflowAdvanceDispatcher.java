@@ -10,9 +10,10 @@ import java.util.concurrent.RejectedExecutionException;
 public class WorkflowAdvanceDispatcher implements AutoCloseable {
     private final ExecutorService executorService;
     private final TaskScheduler scheduler;
+    private final TaskDispatcher taskDispatcher;
     private final ConcurrentMap<String, AdvanceState> statesByWorkflowRunId = new ConcurrentHashMap<>();
 
-    public WorkflowAdvanceDispatcher(ExecutorService executorService, TaskScheduler scheduler) {
+    public WorkflowAdvanceDispatcher(ExecutorService executorService, TaskScheduler scheduler, TaskDispatcher taskDispatcher) {
         if (executorService == null) {
             throw new IllegalArgumentException("Executor service cannot be null");
         }
@@ -21,8 +22,13 @@ public class WorkflowAdvanceDispatcher implements AutoCloseable {
             throw new IllegalArgumentException("Task scheduler cannot be null");
         }
 
+        if (taskDispatcher == null) {
+            throw new IllegalArgumentException("Task dispatcher cannot be null");
+        }
+
         this.executorService = executorService;
         this.scheduler = scheduler;
+        this.taskDispatcher = taskDispatcher;
     }
 
     public void requestAdvance(String workflowRunId) {
@@ -90,6 +96,8 @@ public class WorkflowAdvanceDispatcher implements AutoCloseable {
             }
 
             throw exception;
+        } finally {
+            taskDispatcher.requestNextWaitingWorkflowAdvanceIfCapacityExists();
         }
     }
 

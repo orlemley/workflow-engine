@@ -547,7 +547,7 @@ class WorkflowEngineIntegrationTest {
 
         ControllableExecutor advanceExecutor = new ControllableExecutor();
 
-        WorkflowAdvanceDispatcher advanceDispatcher = new WorkflowAdvanceDispatcher(advanceExecutor, taskScheduler);
+        WorkflowAdvanceDispatcher advanceDispatcher = new WorkflowAdvanceDispatcher(advanceExecutor, taskScheduler, taskDispatcher);
 
         workflowWakeUpService.setWorkflowAdvanceDispatcher(advanceDispatcher);
         taskDispatcher.setWorkflowAdvanceDispatcher(advanceDispatcher);
