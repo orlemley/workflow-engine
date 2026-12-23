@@ -16,6 +16,7 @@ public interface WorkflowDefinitionRepository {
     );
 
     UserWorkflowRoleIds createUserWorkflowRole(
+            String workflowId,
             CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest
     );
 

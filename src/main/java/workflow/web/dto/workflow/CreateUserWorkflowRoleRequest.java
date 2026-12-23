@@ -6,12 +6,10 @@ import java.util.UUID;
 
 public class CreateUserWorkflowRoleRequest {
     public UUID userId;
-    public String workflowId;
     public WorkflowRole workflowRole;
 
-    public CreateUserWorkflowRoleRequest(UUID userId, String workflowId, WorkflowRole workflowRole) {
+    public CreateUserWorkflowRoleRequest(UUID userId, WorkflowRole workflowRole) {
         this.userId = userId;
-        this.workflowId = workflowId;
         this.workflowRole = workflowRole;
     }
 }

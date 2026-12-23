@@ -103,7 +103,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
     }
 
     @Override
-    public UserWorkflowRoleIds createUserWorkflowRole(CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest) {
+    public UserWorkflowRoleIds createUserWorkflowRole(String workflowId, CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest) {
         String sql = """
                 INSERT INTO user_workflows (user_id, workflow_id, role)
                 VALUES (?, ?, ?)
@@ -114,7 +114,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
 
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setObject(1, createUserWorkflowRoleRequest.userId);
-            statement.setString(2, createUserWorkflowRoleRequest.workflowId);
+            statement.setString(2, workflowId);
             statement.setString(3, String.valueOf(createUserWorkflowRoleRequest.workflowRole));
 
             try (ResultSet resultSet = statement.executeQuery()) {

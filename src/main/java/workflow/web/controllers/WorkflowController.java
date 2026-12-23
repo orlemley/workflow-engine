@@ -24,6 +24,11 @@ public class WorkflowController {
         return workflowCreationResponse;
     }
 
+    @PostMapping("/{workflowId}/user-roles")
+    public UserWorkflowRoleIdsResponse createUserWorkflowRole(@PathVariable String workflowId, @RequestBody CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest) {
+        return workflowService.createUserWorkflowRole(workflowId, createUserWorkflowRoleRequest);
+    }
+
     @GetMapping
     public List<WorkflowSummaryResponse> getWorkflows() {
         return workflowService.getWorkflows();

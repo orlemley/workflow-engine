@@ -9,40 +9,47 @@ import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.*;
 import workflow.web.exceptions.AuthorizationDeclinedException;
 import workflow.web.exceptions.CouldNotCompileException;
+import workflow.web.exceptions.notfound.SpaceNotFoundException;
 import workflow.web.exceptions.notfound.WorkflowNotFoundException;
 import workflow.web.exceptions.versionconflict.WorkflowVersionConflictException;
 import workflow.web.mappers.CompiledWorkflowMapper;
 import workflow.web.mappers.WorkflowDefinitionMapper;
+import workflow.web.persistence.authorization.SpacePermission;
 import workflow.web.persistence.authorization.WorkflowPermission;
 import workflow.web.persistence.authorization.WorkflowRole;
-import workflow.web.persistence.workflow.StoredWorkflowDefinition;
+import workflow.web.persistence.user.UserNotFoundException;
+import workflow.web.persistence.user.UserRepository;
+import workflow.web.persistence.workflow.*;
 import workflow.web.persistence.UpdateStatus;
-import workflow.web.persistence.workflow.UserWorkflowRoles;
-import workflow.web.persistence.workflow.WorkflowDefinitionRepository;
-import workflow.web.persistence.workflow.WorkflowUpdateResult;
 import workflow.web.security.CurrentUserProvider;
 import workflow.web.services.users.AuthorizationService;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class WorkflowService {
     private final WorkflowEngine workflowEngine;
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
+    private final UserRepository userRepository;
     private final WorkflowDefinitionMapper workflowDefinitionMapper;
     private final CompiledWorkflowMapper compiledWorkflowMapper;
     private final AuthorizationService authorizationService;
     private final CurrentUserProvider currentUserProvider;
 
-    public WorkflowService(WorkflowEngine workflowEngine, WorkflowDefinitionRepository workflowDefinitionRepository, WorkflowDefinitionMapper workflowDefinitionMapper, CompiledWorkflowMapper compiledWorkflowMapper, AuthorizationService authorizationService, CurrentUserProvider currentUserProvider) {
+    public WorkflowService(WorkflowEngine workflowEngine, WorkflowDefinitionRepository workflowDefinitionRepository, UserRepository userRepository, WorkflowDefinitionMapper workflowDefinitionMapper, CompiledWorkflowMapper compiledWorkflowMapper, AuthorizationService authorizationService, CurrentUserProvider currentUserProvider) {
         if (workflowEngine == null) {
             throw new IllegalArgumentException("Workflow engine cannot be null");
         }
 
         if (workflowDefinitionRepository == null) {
             throw new IllegalArgumentException("Workflow definition repository cannot be null");
+        }
+
+        if (userRepository == null) {
+            throw new IllegalArgumentException("User repository cannot be null");
         }
 
         if (workflowDefinitionMapper == null) {
@@ -63,6 +70,7 @@ public class WorkflowService {
 
         this.workflowEngine = workflowEngine;
         this.workflowDefinitionRepository = workflowDefinitionRepository;
+        this.userRepository = userRepository;
         this.workflowDefinitionMapper = workflowDefinitionMapper;
         this.compiledWorkflowMapper = compiledWorkflowMapper;
         this.authorizationService = authorizationService;
@@ -75,11 +83,37 @@ public class WorkflowService {
         String defaultSpaceId = currentUserProvider.getCurrentUser().getDefaultSpaceId();
         String resolvedSpaceId = requestSpaceId == null ? defaultSpaceId : requestSpaceId;
 
+        if (!(authorizationService.currentUserHasSpacePermission(resolvedSpaceId, SpacePermission.CREATE_WORKFLOW))) {
+            if (authorizationService.currentUserHasSpacePermission(resolvedSpaceId, SpacePermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to create workflow in this space");
+            } else {
+                throw new SpaceNotFoundException(resolvedSpaceId);
+            }
+        }
+
         StoredWorkflowDefinition storedWorkflowDefinition = workflowDefinitionRepository.createWorkflowDefinition(createWorkflowRequest, resolvedSpaceId);
 
-        workflowDefinitionRepository.createUserWorkflowRole(new CreateUserWorkflowRoleRequest(currentUserProvider.getCurrentUser().getUserId(), storedWorkflowDefinition.getId(), WorkflowRole.ADMIN));
+        workflowDefinitionRepository.createUserWorkflowRole(storedWorkflowDefinition.getId(), new CreateUserWorkflowRoleRequest(currentUserProvider.getCurrentUser().getUserId(), WorkflowRole.ADMIN));
 
         return convertToWorkflowResponse(storedWorkflowDefinition);
+    }
+
+    public UserWorkflowRoleIdsResponse createUserWorkflowRole(String workflowId, CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.MANAGE_PERMISSIONS))) {
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to manage permissions for this workflow");
+            } else {
+                throw new WorkflowNotFoundException(workflowId);
+            }
+        }
+
+        UUID userId = createUserWorkflowRoleRequest.userId;
+
+        userRepository.findUserByUserId(userId).orElseThrow(() -> new UserNotFoundException("User with id '" + userId + "' does not exist"));
+        workflowDefinitionRepository.findWorkflowDefinition(workflowId).orElseThrow(() -> new WorkflowNotFoundException(workflowId));
+
+        UserWorkflowRoleIds userWorkflowRoleIds = workflowDefinitionRepository.createUserWorkflowRole(workflowId, createUserWorkflowRoleRequest);
+        return convertToUserWorkflowRoleIdsResponse(userWorkflowRoleIds);
     }
 
     public List<WorkflowSummaryResponse> getWorkflows() {
@@ -221,6 +255,14 @@ public class WorkflowService {
                 storedWorkflowDefinition.getCreationTime(),
                 storedWorkflowDefinition.getUpdateTime(),
                 storedWorkflowDefinition.getSpaceId()
+        );
+    }
+
+    private UserWorkflowRoleIdsResponse convertToUserWorkflowRoleIdsResponse(UserWorkflowRoleIds userWorkflowRoleIds) {
+        return new UserWorkflowRoleIdsResponse(
+                userWorkflowRoleIds.getWorkflowId(),
+                userWorkflowRoleIds.getUserId(),
+                userWorkflowRoleIds.getWorkflowRole()
         );
     }
 }
