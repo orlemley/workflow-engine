@@ -19,7 +19,8 @@ public interface SpaceRepository {
     );
 
     UserSpaceRoleIds createUserSpaceRole(
-        CreateUserSpaceRoleRequest createUserSpaceRoleRequest
+            String spaceId,
+            CreateUserSpaceRoleRequest createUserSpaceRoleRequest
     );
 
     SpaceUpdateResult updateSpace(

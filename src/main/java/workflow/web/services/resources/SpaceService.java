@@ -10,10 +10,9 @@ import workflow.web.mappers.SpaceMapper;
 import workflow.web.persistence.UpdateStatus;
 import workflow.web.persistence.authorization.SpacePermission;
 import workflow.web.persistence.authorization.SpaceRole;
-import workflow.web.persistence.space.Space;
-import workflow.web.persistence.space.SpaceRepository;
-import workflow.web.persistence.space.SpaceUpdateResult;
-import workflow.web.persistence.space.UserSpaceRoles;
+import workflow.web.persistence.space.*;
+import workflow.web.persistence.user.UserNotFoundException;
+import workflow.web.persistence.user.UserRepository;
 import workflow.web.security.CurrentUserProvider;
 import workflow.web.services.users.AuthorizationService;
 
@@ -24,13 +23,18 @@ import java.util.UUID;
 @Service
 public class SpaceService {
     private final SpaceRepository spaceRepository;
+    private final UserRepository userRepository;
     private final AuthorizationService authorizationService;
     private final CurrentUserProvider currentUserProvider;
     private final SpaceMapper spaceMapper;
 
-    public SpaceService(SpaceRepository spaceRepository, AuthorizationService authorizationService, CurrentUserProvider currentUserProvider, SpaceMapper spaceMapper) {
+    public SpaceService(SpaceRepository spaceRepository, UserRepository userRepository, AuthorizationService authorizationService, CurrentUserProvider currentUserProvider, SpaceMapper spaceMapper) {
         if (spaceRepository == null) {
             throw new IllegalArgumentException("Space repository cannot be null");
+        }
+
+        if (userRepository == null) {
+            throw new IllegalArgumentException("User repository cannot be null");
         }
 
         if (authorizationService == null) {
@@ -46,6 +50,7 @@ public class SpaceService {
         }
 
         this.spaceRepository = spaceRepository;
+        this.userRepository = userRepository;
         this.authorizationService = authorizationService;
         this.currentUserProvider = currentUserProvider;
         this.spaceMapper = spaceMapper;
@@ -71,9 +76,27 @@ public class SpaceService {
     public SpaceResponse createSpace(CreateSpaceRequest createSpaceRequest) {
         Space space = spaceRepository.createSpace(createSpaceRequest);
 
-        spaceRepository.createUserSpaceRole(new CreateUserSpaceRoleRequest(currentUserProvider.getCurrentUser().getUserId(), space.getSpaceId(), SpaceRole.OWNER));
+        spaceRepository.createUserSpaceRole(space.getSpaceId(), new CreateUserSpaceRoleRequest(currentUserProvider.getCurrentUser().getUserId(), SpaceRole.OWNER));
 
         return spaceMapper.convertToSpaceResponse(space);
+    }
+
+    public UserSpaceRoleIdsResponse createUserSpaceRole(String spaceId, CreateUserSpaceRoleRequest createUserSpaceRoleRequest) {
+        if (!(authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.MANAGE_PERMISSIONS))) {
+            if (authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to manage permissions for this space");
+            } else {
+                throw new SpaceNotFoundException(spaceId);
+            }
+        }
+
+        UUID userId = createUserSpaceRoleRequest.userId;
+
+        userRepository.findUserByUserId(userId).orElseThrow(() -> new UserNotFoundException("User with id '" + userId + "' does not exist"));
+        spaceRepository.findSpace(spaceId).orElseThrow(() -> new SpaceNotFoundException(spaceId));
+
+        UserSpaceRoleIds userSpaceRoleIds = spaceRepository.createUserSpaceRole(spaceId, createUserSpaceRoleRequest);
+        return spaceMapper.convertToUserSpaceRoleIdsResponse(userSpaceRoleIds);
     }
 
     public SpaceResponse updateSpace(String spaceId, UpdateSpaceRequest updateSpaceRequest) {

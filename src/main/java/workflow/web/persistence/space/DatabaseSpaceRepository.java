@@ -85,7 +85,7 @@ public class DatabaseSpaceRepository implements SpaceRepository {
     }
 
     @Override
-    public UserSpaceRoleIds createUserSpaceRole(CreateUserSpaceRoleRequest createUserSpaceRoleRequest) {
+    public UserSpaceRoleIds createUserSpaceRole(String spaceId, CreateUserSpaceRoleRequest createUserSpaceRoleRequest) {
         String sql = """
                 INSERT INTO user_spaces (user_id, space_id, role)
                 VALUES (?, ?, ?)
@@ -96,7 +96,7 @@ public class DatabaseSpaceRepository implements SpaceRepository {
 
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setObject(1, createUserSpaceRoleRequest.userId);
-            statement.setString(2, createUserSpaceRoleRequest.spaceId);
+            statement.setString(2, spaceId);
             statement.setString(3, String.valueOf(createUserSpaceRoleRequest.spaceRole));
 
             try (ResultSet resultSet = statement.executeQuery()) {

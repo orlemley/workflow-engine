@@ -1,6 +1,7 @@
 package workflow.web.persistence.user;
 
 import java.util.Optional;
+import java.util.UUID;
 
 public interface UserRepository {
     User getUserByIdentity(
@@ -13,7 +14,11 @@ public interface UserRepository {
             String subject
     );
 
-    void createUserIfDoesNotExist(
+    Optional<User> findUserByUserId(
+            UUID userId
+    );
+
+    boolean createUserIfDoesNotExist(
             String issuer,
             String subject,
             String userName,

@@ -3,7 +3,6 @@ package workflow.web.persistence.user;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 
 import javax.sql.DataSource;
-import javax.xml.crypto.Data;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -40,10 +39,8 @@ public class DatabaseUserRepository implements UserRepository {
                     AND subject = ?
                 """;
 
-        try (
-                Connection connection = dataSource.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql);
-        ) {
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+        try (PreparedStatement statement = connection.prepareStatement(sql);) {
             statement.setString(1, issuer);
             statement.setString(2, subject);
 
@@ -56,6 +53,8 @@ public class DatabaseUserRepository implements UserRepository {
             }
         } catch (SQLException sqlException) {
             throw new UserStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
@@ -102,7 +101,43 @@ public class DatabaseUserRepository implements UserRepository {
     }
 
     @Override
-    public void createUserIfDoesNotExist(String issuer, String subject, String userName, String defaultSpaceId) {
+    public Optional<User> findUserByUserId(UUID userId) {
+        if (userId == null) {
+            throw new IllegalArgumentException("User id cannot be null");
+        }
+
+        String sql = """
+                SELECT
+                    user_id,
+                    issuer,
+                    subject,
+                    user_name,
+                    default_space_id
+                FROM users
+                WHERE user_id = ?
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, userId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
+                    return Optional.empty();
+                }
+
+                return Optional.of(mapUser(resultSet));
+            }
+        } catch (SQLException sqlException) {
+            throw new UserStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
+    public boolean createUserIfDoesNotExist(String issuer, String subject, String userName, String defaultSpaceId) {
         if (issuer == null || issuer.isBlank()) {
             throw new IllegalArgumentException("Issue cannot be null or blank");
         }
@@ -128,7 +163,7 @@ public class DatabaseUserRepository implements UserRepository {
                     default_space_id
                 )
                 VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (issuer, subject) DO NOTHING
+                ON CONFLICT DO NOTHING
                 """;
 
         Connection connection = DataSourceUtils.getConnection(dataSource);
@@ -142,7 +177,7 @@ public class DatabaseUserRepository implements UserRepository {
             statement.setString(4, userName);
             statement.setString(5, defaultSpaceId);
 
-            statement.executeUpdate();
+            return statement.executeUpdate() > 0;
         } catch (SQLException sqlException) {
             throw new UserStorageException(sqlException.getMessage(), sqlException);
         } finally {
@@ -157,7 +192,7 @@ public class DatabaseUserRepository implements UserRepository {
                     resultSet.getString("issuer"),
                     resultSet.getString("subject"),
                     resultSet.getString("user_name"),
-                    null
+                    resultSet.getString("default_space_id")
             );
         } catch (SQLException sqlException) {
             throw new UserStorageException(sqlException.getMessage(), sqlException);

@@ -6,12 +6,10 @@ import java.util.UUID;
 
 public class CreateUserSpaceRoleRequest {
     public UUID userId;
-    public String spaceId;
     public SpaceRole spaceRole;
 
-    public CreateUserSpaceRoleRequest(UUID userId, String spaceId, SpaceRole spaceRole) {
+    public CreateUserSpaceRoleRequest(UUID userId, SpaceRole spaceRole) {
         this.userId = userId;
-        this.spaceId = spaceId;
         this.spaceRole = spaceRole;
     }
 }
