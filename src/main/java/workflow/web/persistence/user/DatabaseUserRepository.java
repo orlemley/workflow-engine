@@ -7,6 +7,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -131,6 +133,47 @@ public class DatabaseUserRepository implements UserRepository {
                 }
 
                 return Optional.of(mapUser(resultSet));
+            }
+        } catch (SQLException sqlException) {
+            throw new UserStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
+    public List<User> searchUsersByNameAndTag(String query) {
+        String sql = """
+                SELECT
+                    user_id,
+                    issuer,
+                    subject,
+                    user_name,
+                    user_tag,
+                    default_space_id
+                FROM users
+                WHERE LOWER(user_name) LIKE LOWER(?)
+                    OR LOWER(user_tag) LIKE LOWER(?)
+                ORDER BY user_name, user_tag
+                LIMIT 20
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            String likeQuery = "%" + query + "%";
+
+            statement.setString(1, likeQuery);
+            statement.setString(2, likeQuery);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<User> users = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    users.add(mapUser(resultSet));
+                }
+
+                return users;
             }
         } catch (SQLException sqlException) {
             throw new UserStorageException(sqlException.getMessage(), sqlException);

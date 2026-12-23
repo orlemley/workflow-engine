@@ -19,6 +19,10 @@ public interface UserRepository {
             UUID userId
     );
 
+    List<User> searchUsersByNameAndTag(
+            String query
+    );
+
     boolean createUserIfDoesNotExist(
             String issuer,
             String subject,

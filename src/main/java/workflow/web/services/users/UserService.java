@@ -13,6 +13,7 @@ import workflow.web.persistence.user.User;
 import workflow.web.persistence.user.UserRepository;
 import workflow.web.security.CurrentUserProvider;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -95,5 +96,14 @@ public class UserService {
 
     public UserResponse getCurrentUser() {
         return userMapper.convertToUserResponse(currentUserProvider.getCurrentUser());
+    }
+
+    public List<UserResponse> searchUsersByNameAndTag(String query) {
+        // Is not case sensitive
+        List<User> users = userRepository.searchUsersByNameAndTag(query);
+
+        return users.stream()
+                .map(userMapper::convertToUserResponse)
+                .toList();
     }
 }
