@@ -250,7 +250,7 @@ function WorkflowPage() {
             setTaskTypesError(null);
 
             try {
-                const response = await fetch(
+                const response = await apiFetch(
                     "/api/task-types",
                     {signal: controller.signal}
                 );
