@@ -19,7 +19,7 @@ public class DesktopSecurityConfiguration {
         httpSecurity.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/actuator/health/readiness")
                         .permitAll()
-                        .requestMatchers("/api/**", "/workflows/**", "/compiled-workflows/**", "workflow-runs/**")
+                        .requestMatchers("/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
                         .authenticated()
                         .anyRequest()
                         .denyAll()

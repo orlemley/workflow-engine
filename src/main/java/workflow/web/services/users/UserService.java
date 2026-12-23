@@ -1,5 +1,6 @@
 package workflow.web.services.users;
 
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import workflow.web.dto.space.CreateSpaceRequest;
 import workflow.web.dto.space.CreateUserSpaceRoleRequest;
@@ -15,6 +16,7 @@ import workflow.web.security.CurrentUserProvider;
 import java.util.Optional;
 import java.util.UUID;
 
+@Service
 public class UserService {
     private final UserRepository userRepository;
     private final CurrentUserProvider currentUserProvider;
@@ -56,12 +58,21 @@ public class UserService {
 
         String spaceId = space.getSpaceId();
 
-        userRepository.createUserIfDoesNotExist(issuer, subject, userName, spaceId);
+        boolean created = userRepository.createUserIfDoesNotExist(issuer, subject, userName, spaceId);
 
-        User user = currentUserProvider.getCurrentUser();
-        UUID userId = user.getUserId();
+        // Delete the space if another server or thread got to create the user first
+        if (!(created)) {
+            spaceRepository.deleteSpace(spaceId);
+        }
 
-        spaceRepository.createUserSpaceRole(new CreateUserSpaceRoleRequest(userId, spaceId, SpaceRole.OWNER));
+        User user = userRepository.getUserByIdentity(issuer, subject);
+
+        // Only create the role if we are using this space
+        if (created) {
+            UUID userId = user.getUserId();
+
+            spaceRepository.createUserSpaceRole(new CreateUserSpaceRoleRequest(userId, spaceId, SpaceRole.OWNER));
+        }
 
         return userMapper.convertToUserResponse(user);
     }

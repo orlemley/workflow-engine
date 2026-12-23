@@ -19,7 +19,7 @@ public class ServerSecurityConfiguration {
         httpSecurity.authorizeHttpRequests(requests -> requests
                 .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**")
                     .permitAll()
-                .requestMatchers("/api/**", "/workflows/**", "/compiled-workflows/**", "workflow-runs/**")
+                .requestMatchers("/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
                     .authenticated()
                 .anyRequest()
                     .denyAll()
