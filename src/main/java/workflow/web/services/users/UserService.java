@@ -13,6 +13,7 @@ import workflow.web.persistence.user.User;
 import workflow.web.persistence.user.UserRepository;
 import workflow.web.security.CurrentUserProvider;
 
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -58,21 +59,36 @@ public class UserService {
 
         String spaceId = space.getSpaceId();
 
-        boolean created = userRepository.createUserIfDoesNotExist(issuer, subject, userName, spaceId);
+        String baseUserTag = userName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        int suffix = 2;
+        String userTag = baseUserTag;
 
-        // Delete the space if another server or thread got to create the user first
-        if (!(created)) {
-            spaceRepository.deleteSpace(spaceId);
+        while (true) {
+            boolean created = userRepository.createUserIfDoesNotExist(issuer, subject, userName, userTag, spaceId);
+
+            if (!(created)) {
+                Optional<User> optionalCompetingUser = userRepository.findUserByIdentity(issuer, subject);
+
+                if (optionalCompetingUser.isPresent()) {
+                    // Delete the space if another server or thread got to create the user first
+                    spaceRepository.deleteSpace(spaceId);
+
+                    User competingUser = optionalCompetingUser.get();
+                    return userMapper.convertToUserResponse(competingUser);
+                } else {
+                    userTag = baseUserTag + suffix;
+                    suffix++;
+                }
+            } else {
+                break;
+            }
         }
 
         User user = userRepository.getUserByIdentity(issuer, subject);
 
-        // Only create the role if we are using this space
-        if (created) {
-            UUID userId = user.getUserId();
+        UUID userId = user.getUserId();
 
-            spaceRepository.createUserSpaceRole(new CreateUserSpaceRoleRequest(userId, spaceId, SpaceRole.OWNER));
-        }
+        spaceRepository.createUserSpaceRole(spaceId, new CreateUserSpaceRoleRequest(userId, SpaceRole.OWNER));
 
         return userMapper.convertToUserResponse(user);
     }

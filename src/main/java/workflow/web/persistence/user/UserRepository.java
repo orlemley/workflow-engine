@@ -1,5 +1,6 @@
 package workflow.web.persistence.user;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +23,7 @@ public interface UserRepository {
             String issuer,
             String subject,
             String userName,
+            String userTag,
             String defaultSpaceId
     );
 }

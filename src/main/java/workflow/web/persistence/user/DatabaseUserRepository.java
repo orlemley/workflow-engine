@@ -33,6 +33,7 @@ public class DatabaseUserRepository implements UserRepository {
                     issuer,
                     subject,
                     user_name,
+                    user_tag,
                     default_space_id
                 FROM users
                 WHERE issuer = ?
@@ -74,6 +75,7 @@ public class DatabaseUserRepository implements UserRepository {
                     issuer,
                     subject,
                     user_name,
+                    user_tag,
                     default_space_id
                 FROM users
                 WHERE issuer = ?
@@ -112,6 +114,7 @@ public class DatabaseUserRepository implements UserRepository {
                     issuer,
                     subject,
                     user_name,
+                    user_tag,
                     default_space_id
                 FROM users
                 WHERE user_id = ?
@@ -137,7 +140,7 @@ public class DatabaseUserRepository implements UserRepository {
     }
 
     @Override
-    public boolean createUserIfDoesNotExist(String issuer, String subject, String userName, String defaultSpaceId) {
+    public boolean createUserIfDoesNotExist(String issuer, String subject, String userName, String userTag, String defaultSpaceId) {
         if (issuer == null || issuer.isBlank()) {
             throw new IllegalArgumentException("Issue cannot be null or blank");
         }
@@ -150,6 +153,10 @@ public class DatabaseUserRepository implements UserRepository {
             throw new IllegalArgumentException("User name cannot be null or blank");
         }
 
+        if (userTag == null || userTag.isBlank()) {
+            throw new IllegalArgumentException("User tag cannot be null or blank");
+        }
+
         if (defaultSpaceId == null || defaultSpaceId.isBlank()) {
             throw new IllegalArgumentException("Default space id cannot be null or blank");
         }
@@ -160,9 +167,10 @@ public class DatabaseUserRepository implements UserRepository {
                     issuer,
                     subject,
                     user_name,
+                    user_tag,
                     default_space_id
                 )
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """;
 
@@ -175,7 +183,8 @@ public class DatabaseUserRepository implements UserRepository {
             statement.setString(2, issuer);
             statement.setString(3, subject);
             statement.setString(4, userName);
-            statement.setString(5, defaultSpaceId);
+            statement.setString(5, userTag);
+            statement.setString(6, defaultSpaceId);
 
             return statement.executeUpdate() > 0;
         } catch (SQLException sqlException) {
@@ -192,6 +201,7 @@ public class DatabaseUserRepository implements UserRepository {
                     resultSet.getString("issuer"),
                     resultSet.getString("subject"),
                     resultSet.getString("user_name"),
+                    resultSet.getString("user_tag"),
                     resultSet.getString("default_space_id")
             );
         } catch (SQLException sqlException) {

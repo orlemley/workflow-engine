@@ -10,6 +10,7 @@ public class UserMapper {
         return new UserResponse(
                 user.getUserId(),
                 user.getUserName(),
+                user.getUserTag(),
                 user.getDefaultSpaceId()
         );
     }
