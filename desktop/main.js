@@ -1,9 +1,10 @@
-const {app, BrowserWindow, dialog} = require("electron");
+const {app, BrowserWindow, dialog, safeStorage} = require("electron");
 const {spawn} = require("child_process");
 const path = require("path");
 const fs = require("fs");
 const job = require(path.join(__dirname, "native-job", "build", "Release", "job.node"));
 const net = require("net");
+const crypto = require("node:crypto");
 
 job.createJob();
 
@@ -28,6 +29,33 @@ function getDatabaseDirectory() {
     return path.join(app.getPath("userData"), "postgres-data");
 }
 
+function generatePassword() {
+    return crypto.randomBytes(32).toString("hex");
+}
+
+function getOrCreateDatabasePassword() {
+    const passwordFile = path.join(app.getPath("userData"), "database-password.enc");
+
+    if (!(safeStorage.isEncryptionAvailable())) {
+        throw new Error("Secure credential storage is unavailable.");
+    }
+
+    if (fs.existsSync(passwordFile)) {
+        return safeStorage.decryptString(fs.readFileSync(passwordFile));
+    }
+
+    const password = generatePassword();
+    const encryptedPassword = safeStorage.encryptString(password);
+
+    fs.writeFileSync(
+        passwordFile,
+        encryptedPassword,
+        { flag: "wx" }
+    );
+
+    return password;
+}
+
 function findAvailablePort() {
     return new Promise((resolve, reject) => {
         const server = net.createServer();
@@ -47,34 +75,56 @@ function findAvailablePort() {
     });
 }
 
-async function initializePostgres(dataDir) {
+async function initializePostgres(dataDir, password) {
     const versionFile = path.join(dataDir, "PG_VERSION");
 
     if (fs.existsSync(versionFile)) {
         return false;
     }
 
-    fs.mkdirSync(dataDir, {
-        recursive: true
-    });
+    fs.mkdirSync(dataDir, {recursive: true});
 
-    await runProcess(
-        getPostgresBin("initdb"),
-        [
-            "-D",
-            dataDir,
-            "-U",
-            "workflow_app",
-            "--encoding=UTF8",
-            "--auth-local=trust",
-            "--auth-host=trust"
-        ]
-    );
+    const tempDir = fs.mkdtempSync(path.join(app.getPath("userData"), "pg-init-"));
 
-    return true;
+    const passwordFile = path.join(tempDir, "password.txt");
+
+    try {
+        fs.writeFileSync(
+            passwordFile,
+            password + "\n",
+            {
+                flag: "wx",
+                mode: 0o600
+            }
+        );
+
+        await runProcess(
+            getPostgresBin("initdb"),
+            [
+                "-D",
+                dataDir,
+                "-U",
+                "workflow_app",
+                "--encoding=UTF8",
+                "--auth-local=scram-sha-256",
+                "--auth-host=scram-sha-256",
+                `--pwfile=${passwordFile}`
+            ]
+        );
+
+        return true;
+    } finally {
+        fs.rmSync(
+            tempDir,
+            {
+                recursive: true,
+                force: true
+            }
+        );
+    }
 }
 
-async function createDatabase(port) {
+async function createDatabase(port, password) {
     await runProcess(
         getPostgresBin("createdb"),
         [
@@ -84,12 +134,19 @@ async function createDatabase(port) {
             String(port),
             "-U",
             "workflow_app",
+            "-w",
             "workflow_engine"
-        ]
+        ],
+        {
+            env: {
+                ...process.env,
+                PGPASSWORD: password
+            }
+        }
     );
 }
 
-async function ensureDatabaseExists(port) {
+async function ensureDatabaseExists(port, password) {
     let output = "";
 
     await new Promise((resolve, reject) => {
@@ -104,15 +161,28 @@ async function ensureDatabaseExists(port) {
                 "workflow_app",
                 "-d",
                 "postgres",
+                "-w",
                 "-tAc",
                 "SELECT 1 FROM pg_database WHERE datname='workflow_engine'"
             ],
             {
-                windowsHide: true
+                windowsHide: true,
+                env: {
+                    ...process.env,
+                    PGPASSWORD: password
+                }
             }
         );
 
-        job.addProcess(child.pid);
+        child.on("error", reject);
+
+        try {
+            job.addProcess(child.pid);
+        } catch (error) {
+            child.kill();
+            reject(error);
+            return;
+        }
 
         child.stdout.on("data", data => {
             output += data.toString();
@@ -124,9 +194,7 @@ async function ensureDatabaseExists(port) {
             stderr += data.toString();
         });
 
-        child.on("error", reject);
-
-        child.on("exit", code => {
+        child.on("close", code => {
             if (code === 0) {
                 resolve();
             } else {
@@ -139,7 +207,7 @@ async function ensureDatabaseExists(port) {
         return;
     }
 
-    await createDatabase(port);
+    await createDatabase(port, password);
 }
 
 function runProcess(executable, args, options = {}) {
@@ -248,7 +316,7 @@ async function startPostgresOnAvailablePort(dataDir) {
     }
 }
 
-function startBackend(databasePort, backendPort) {
+function startBackend(databasePort, backendPort, databasePassword, backendToken) {
     backendProcess = spawn(
         getJavaPath(),
         [
@@ -264,12 +332,11 @@ function startBackend(databasePort, backendPort) {
                 SERVER_PORT: String(backendPort),
                 SPRING_DATASOURCE_URL: `jdbc:postgresql://127.0.0.1:${databasePort}/workflow_engine`,
                 SPRING_DATASOURCE_USERNAME: "workflow_app",
-                SPRING_DATASOURCE_PASSWORD: "workflow_dev_password"
+                SPRING_DATASOURCE_PASSWORD: databasePassword,
+                WORKFLOW_DESKTOP_TOKEN: backendToken
             }
         }
     );
-
-    job.addProcess(backendProcess.pid);
 
     backendProcess.on("exit", code => {
         console.log(`Spring Boot exited with code ${code}`);
@@ -280,13 +347,20 @@ function startBackend(databasePort, backendPort) {
     backendProcess.on("error", error => {
         console.error(error);
     });
+
+    try {
+        job.addProcess(backendProcess.pid);
+    } catch (error) {
+        backendProcess.kill();
+        throw error;
+    }
 }
 
 function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function waitForBackend(backendPort, timeoutMs = 30000) {
+async function waitForBackend(backendPort, backendToken, timeoutMs = 30000) {
     const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
@@ -301,7 +375,14 @@ async function waitForBackend(backendPort, timeoutMs = 30000) {
         try {
             const response = await fetch(
                 `http://127.0.0.1:${backendPort}/actuator/health/readiness`,
-                {redirect: "error"});
+                {
+                    redirect: "error",
+                    signal: AbortSignal.timeout(2000),
+                    headers: {
+                        "X-Workflow-Desktop-Token": backendToken
+                    }
+                }
+            );
 
             if (response.ok) {
                 const health = await response.json()
@@ -323,32 +404,82 @@ async function waitForBackend(backendPort, timeoutMs = 30000) {
 async function startApplication() {
     const dataDir = getDatabaseDirectory();
 
-    await initializePostgres(dataDir);
+    const databasePassword = getOrCreateDatabasePassword();
+    const backendToken = crypto.randomBytes(32).toString("hex");
 
+    await initializePostgres(dataDir, databasePassword);
     const databasePort = await startPostgresOnAvailablePort(dataDir);
-
-    await ensureDatabaseExists(databasePort);
+    await ensureDatabaseExists(databasePort, databasePassword);
 
     const backendPort = await findAvailablePort();
+    startBackend(databasePort, backendPort, databasePassword, backendToken);
+    await waitForBackend(backendPort, backendToken);
 
-    startBackend(databasePort, backendPort);
-    await waitForBackend(backendPort);
-    createWindow(backendPort);
+    createWindow(backendPort, backendToken);
 }
 
-function createWindow(backendPort) {
-    const win = new BrowserWindow(
-        {
-            width: 1400,
-            height: 900,
-            webPreferences: {
-                contextIsolation: true,
-                nodeIntegration: false
+function createWindow(backendPort, backendToken) {
+    const origin = `http://127.0.0.1:${backendPort}`;
+    const tokenHeader = "X-Workflow-Desktop-Token";
+
+    const isLocal = url => {
+        const parsed = new URL(url);
+        return parsed.protocol === "http:" && parsed.origin === origin;
+    };
+
+    const win = new BrowserWindow({
+        width: 1400,
+        height: 900,
+        webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+            partition: "workflow-desktop"
+        }
+    });
+
+    const contents = win.webContents;
+    const ses = contents.session;
+
+    ses.webRequest.onBeforeRequest((details, callback) => {
+        callback({cancel: !(isLocal(details.url))});
+    });
+
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+        const headers = {...details.requestHeaders};
+
+        for (const name of Object.keys(headers)) {
+            if (name.toLowerCase() === tokenHeader.toLowerCase()) {
+                delete headers[name];
             }
         }
-    );
 
-    win.loadURL(`http://127.0.0.1:${backendPort}/`);
+        if (details.webContentsId === contents.id && isLocal(details.url)) {
+            headers[tokenHeader] = backendToken;
+        }
+
+        callback({requestHeaders: headers});
+    });
+
+    const restrictNavigation = (event, url) => {
+        if (!(isLocal(url))) {
+            event.preventDefault();
+        }
+    };
+
+    contents.on("will-navigate", restrictNavigation);
+    contents.on("will-redirect", restrictNavigation);
+    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+
+    ses.setPermissionRequestHandler((_, __, callback) => {
+        callback(false);
+    });
+
+    ses.setPermissionCheckHandler(() => false);
+
+    win.loadURL(`${origin}/`);
+
+    return win;
 }
 
 async function stopBackend() {

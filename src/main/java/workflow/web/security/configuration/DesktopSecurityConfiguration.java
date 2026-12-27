@@ -1,5 +1,6 @@
 package workflow.web.security.configuration;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -15,12 +16,21 @@ import workflow.web.security.OidcLoginSuccessResponder;
 @Profile("desktop")
 public class DesktopSecurityConfiguration {
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
-        httpSecurity.authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/actuator/health/readiness", "/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
-                        .permitAll()
-                        .anyRequest()
-                        .denyAll());
+    SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, @Value("${workflow.desktop.token}") String desktopToken) throws Exception {
+        httpSecurity.authorizeHttpRequests(requests -> {
+
+            if (desktopToken.isBlank()) {
+                throw new IllegalStateException("Missing desktop token");
+            }
+
+            requests
+                    .requestMatchers(request -> !(desktopToken.equals(request.getHeader("X-Workflow-Desktop-Token"))))
+                    .denyAll()
+                    .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/actuator/health/readiness", "/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
+                    .permitAll()
+                    .anyRequest()
+                    .denyAll();
+        });
 
         return httpSecurity.build();
     }
