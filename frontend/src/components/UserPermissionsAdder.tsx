@@ -27,10 +27,18 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
 
     const [selectedRoles, setSelectedRoles] = useState<T[]>([]);
 
+    const [currentRoles, setCurrentRoles] = useState<T[]>([]);
+    const [loadingRoles, setLoadingRoles] = useState(false);
+    const [rolesLoaded, setRolesLoaded] = useState(false);
+
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const [submitting, setSubmitting] = useState(false);
+
+    const editableRoles = resourceType === "spaces"
+        ? roles.filter(role => !(role === "OWNER"))
+        : roles;
 
     useEffect(() => {
         const controller = new AbortController();
@@ -71,6 +79,62 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
         return () => controller.abort();
     }, [searchQuery])
 
+    useEffect(() => {
+        setCurrentRoles([]);
+        setSelectedRoles([]);
+        setRolesLoaded(false);
+
+        if (!(selectedUserResponse)) {
+            setLoadingRoles(false);
+            return;
+        }
+
+        const controller = new AbortController();
+
+        async function loadRoles(userId: string) {
+            setLoadingRoles(true);
+            setError(null);
+
+            try {
+                const response = await apiFetch(
+                    `/api/${resourceType}/${resourceId}/user-roles/${userId}`,
+                    {signal: controller.signal}
+                );
+
+                if (!(response.ok)) {
+                    const apiErrorResponse: ApiErrorResponse | null = await getApiErrorResponse(response);
+                    throw new Error(apiErrorResponse?.message ?? "Could not retrieve user roles.");
+                }
+
+                const data: T[] = await response.json();
+
+                if (!(controller.signal.aborted)) {
+                    setCurrentRoles(data);
+
+                    setSelectedRoles(
+                        resourceType === "spaces"
+                            ? data.filter(role => !(role === "OWNER"))
+                            : data
+                    );
+
+                    setRolesLoaded(true);
+                }
+            } catch (error) {
+                if (!(controller.signal.aborted)) {
+                    setError(error instanceof Error ? error.message : "Could not retrieve user roles.");
+                }
+            } finally {
+                if (!(controller.signal.aborted)) {
+                    setLoadingRoles(false);
+                }
+            }
+        }
+
+        loadRoles(selectedUserResponse.userId);
+
+        return () => controller.abort();
+    }, [selectedUserResponse, resourceType, resourceId]);
+
     async function handleSubmit(event: React.FormEvent) {
         event.preventDefault();
 
@@ -96,7 +160,10 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
             } else {
                 body = {
                     ...commonBody,
-                    spaceRoles: selectedRoles
+                    spaceRoles: [
+                        ...selectedRoles,
+                        ...currentRoles.filter(role => role === "OWNER")
+                    ]
                 }
             }
 
@@ -157,6 +224,7 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
                         <button
                             className="permissions-deselect-user-button"
                             onClick={() => {
+                                setRolesLoaded(false);
                                 setSelectedUserResponse(null);
                                 setSearchQuery("");
                                 setUserResponses([]);
@@ -173,6 +241,7 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
                                     <button
                                         className="user-search-result"
                                         onClick={() => {
+                                            setRolesLoaded(false);
                                             setSelectedUserResponse(userResponse);
                                             setSearchFocused(false);
                                         }}
@@ -192,11 +261,15 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
                     )
                 )}
 
-                {selectedUserResponse && (
+                {selectedUserResponse && loadingRoles && (
+                    <p>Loading user roles...</p>
+                )}
+
+                {selectedUserResponse && rolesLoaded && !(loadingRoles) && (
                     <fieldset className="permissions-role-assignments">
                         <legend>Assign roles</legend>
 
-                        {roles.map(role => (
+                        {editableRoles.map(role => (
                             <label
                                 key={role}
                                 className="permissions-role-assignment"
@@ -233,6 +306,8 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
                         type="submit"
                         disabled={
                             !(selectedUserResponse)
+                            || !(rolesLoaded)
+                            || loadingRoles
                             || submitting
                         }
                     >

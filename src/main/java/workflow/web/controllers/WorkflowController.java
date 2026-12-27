@@ -4,9 +4,11 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.*;
+import workflow.web.persistence.authorization.WorkflowRole;
 import workflow.web.services.resources.WorkflowService;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/workflows")
@@ -24,9 +26,9 @@ public class WorkflowController {
         return workflowCreationResponse;
     }
 
-    @PostMapping("/{workflowId}/user-roles")
-    public UserWorkflowRoleIdsResponse createUserWorkflowRole(@PathVariable String workflowId, @RequestBody CreateUserWorkflowRoleRequest createUserWorkflowRoleRequest) {
-        return workflowService.createUserWorkflowRole(workflowId, createUserWorkflowRoleRequest);
+    @PutMapping("/{workflowId}/user-roles")
+    public boolean updateUserWorkflowRoles(@PathVariable String workflowId, @RequestBody UpdateUserWorkflowRolesRequest updateUserWorkflowRolesRequest) {
+        return workflowService.updateUserWorkflowRoles(workflowId, updateUserWorkflowRolesRequest);
     }
 
     @GetMapping
@@ -63,5 +65,10 @@ public class WorkflowController {
     @GetMapping("/{workflowId}/user-roles")
     public List<UserWorkflowRolesResponse> getWorkflowRoles(@PathVariable String workflowId) {
         return workflowService.getWorkflowRoles(workflowId);
+    }
+
+    @GetMapping("/{workflowId}/user-roles/{user-id}")
+    public List<WorkflowRole> getWorkflowRolesForUser(@PathVariable String workflowId, @PathVariable UUID userId) {
+        return workflowService.getWorkflowRolesForUser(workflowId, userId);
     }
 }

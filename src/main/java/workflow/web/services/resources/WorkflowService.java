@@ -21,13 +21,11 @@ import workflow.web.persistence.user.UserNotFoundException;
 import workflow.web.persistence.user.UserRepository;
 import workflow.web.persistence.workflow.*;
 import workflow.web.persistence.UpdateStatus;
-import workflow.web.security.CurrentUserProvider;
+import workflow.web.security.currentuser.CurrentUserProvider;
 import workflow.web.services.users.AuthorizationService;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class WorkflowService {
@@ -114,6 +112,41 @@ public class WorkflowService {
 
         UserWorkflowRoleIds userWorkflowRoleIds = workflowDefinitionRepository.createUserWorkflowRole(workflowId, createUserWorkflowRoleRequest);
         return convertToUserWorkflowRoleIdsResponse(userWorkflowRoleIds);
+    }
+
+    @Transactional
+    public boolean updateUserWorkflowRoles(String workflowId, UpdateUserWorkflowRolesRequest updateUserWorkflowRolesRequest) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.MANAGE_PERMISSIONS))) {
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to manage permissions for this workflow");
+            } else {
+                throw new WorkflowNotFoundException(workflowId);
+            }
+        }
+
+        UUID userId = updateUserWorkflowRolesRequest.userId;
+
+        userRepository.findUserByUserIdForUpdate(userId);
+
+        List<WorkflowRole> workflowRoles = workflowDefinitionRepository.getRolesForUserWorkflow(userId, workflowId);
+
+        Set<WorkflowRole> existingWorkflowRoles = new HashSet<>(workflowRoles);
+        Set<WorkflowRole> updateWorkflowRoles = new HashSet<>(updateUserWorkflowRolesRequest.workflowRoles);
+
+        Set<WorkflowRole> workflowRolesToDelete =
+                existingWorkflowRoles.stream()
+                        .filter(role -> !(updateWorkflowRoles.contains(role)))
+                        .collect(Collectors.toSet());
+
+        Set<WorkflowRole> workflowRolesToAdd =
+                updateWorkflowRoles.stream()
+                        .filter(role -> !(existingWorkflowRoles.contains(role)))
+                        .collect(Collectors.toSet());
+
+        workflowDefinitionRepository.deleteUserWorkflowRoles(userId, workflowId, workflowRolesToDelete);
+        workflowDefinitionRepository.addUserWorkflowRoles(userId, workflowId, workflowRolesToAdd);
+
+        return true;
     }
 
     public List<WorkflowSummaryResponse> getWorkflows() {
@@ -232,6 +265,10 @@ public class WorkflowService {
         return usersWorkflowRoles.stream()
                 .map(workflowDefinitionMapper::convertToUserWorkflowRolesResponse)
                 .toList();
+    }
+
+    public List<WorkflowRole> getWorkflowRolesForUser(String spaceId, UUID userId) {
+        return workflowDefinitionRepository.getRolesForUserWorkflow(userId, spaceId);
     }
 
     private WorkflowResponse convertToWorkflowResponse(StoredWorkflowDefinition storedWorkflowDefinition) {

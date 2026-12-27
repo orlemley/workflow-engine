@@ -231,4 +231,16 @@ public class SpaceService {
                 .map(spaceMapper::convertToUserSpaceRolesResponse)
                 .toList();
     }
+
+    public List<SpaceRole> getSpaceRolesForUser(String spaceId, UUID userId) {
+        if (!(authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.MANAGE_PERMISSIONS))) {
+            if (authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to manage permissions for this space");
+            } else {
+                throw new SpaceNotFoundException(spaceId);
+            }
+        }
+
+        return spaceRepository.getRolesForUserSpace(userId, spaceId);
+    }
 }
