@@ -2,6 +2,8 @@ package workflow.web.services.users;
 
 import org.springframework.stereotype.Service;
 import workflow.web.dto.space.CreateUserSpaceRoleRequest;
+import workflow.web.dto.user.UserResponse;
+import workflow.web.mappers.UserMapper;
 import workflow.web.persistence.authorization.SpaceRole;
 import workflow.web.persistence.space.SpaceRepository;
 import workflow.web.persistence.user.User;
@@ -17,8 +19,9 @@ public class DesktopCompatibilityService {
     private final UserRepository userRepository;
     private final SpaceRepository spaceRepository;
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
+    private final UserMapper userMapper;
 
-    public DesktopCompatibilityService(UserService userService, UserRepository userRepository, SpaceRepository spaceRepository, WorkflowDefinitionRepository workflowDefinitionRepository) {
+    public DesktopCompatibilityService(UserService userService, UserRepository userRepository, SpaceRepository spaceRepository, WorkflowDefinitionRepository workflowDefinitionRepository, UserMapper userMapper) {
         if (userService == null) {
             throw new IllegalArgumentException("User service cannot be null");
         }
@@ -35,29 +38,34 @@ public class DesktopCompatibilityService {
             throw new IllegalArgumentException("Workflow definition repository cannot be null");
         }
 
+        if (userMapper == null) {
+            throw new IllegalArgumentException("User mapper cannot be null");
+        }
+
         this.userService = userService;
         this.userRepository = userRepository;
         this.spaceRepository = spaceRepository;
         this.workflowDefinitionRepository = workflowDefinitionRepository;
+        this.userMapper = userMapper;
     }
 
 
     public boolean ensureUserAndDefaultSpaceExist() {
         Optional<User> optionalUser = userRepository.findUserByIdentity("desktop", "desktop-user");
 
-        User user;
+        UserResponse userResponse;
 
         if (optionalUser.isEmpty()) {
-            user = userService.createUserIfDoesNotExist("desktop", "desktop-user", "Local User");
+            userResponse = userService.createUserIfDoesNotExist("desktop", "desktop-user", "Local User");
         } else {
-            user = optionalUser.get();
+            userResponse = userMapper.convertToUserResponse(optionalUser.get());
         }
 
-        UUID userId = user.getUserId();
-        String defaultSpaceId = user.getDefaultSpaceId();
+        UUID userId = userResponse.userId;
+        String defaultSpaceId = userResponse.defaultSpaceId;
 
         if (!(spaceRepository.hasSpaceRole(userId, defaultSpaceId, SpaceRole.OWNER))) {
-            spaceRepository.createUserSpaceRole(new CreateUserSpaceRoleRequest(userId, defaultSpaceId, SpaceRole.OWNER));
+            spaceRepository.createUserSpaceRole(defaultSpaceId, new CreateUserSpaceRoleRequest(userId, SpaceRole.OWNER));
         }
 
         workflowDefinitionRepository.addDefaultSpaceIdToWorkflows(defaultSpaceId);

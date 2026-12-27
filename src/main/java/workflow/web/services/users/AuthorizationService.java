@@ -5,7 +5,7 @@ import workflow.web.exceptions.AuthorizationDeclinedException;
 import workflow.web.persistence.authorization.AuthorizationRepository;
 import workflow.web.persistence.authorization.SpacePermission;
 import workflow.web.persistence.authorization.WorkflowPermission;
-import workflow.web.security.CurrentUserProvider;
+import workflow.web.security.currentuser.CurrentUserProvider;
 
 import java.util.EnumSet;
 import java.util.Set;
