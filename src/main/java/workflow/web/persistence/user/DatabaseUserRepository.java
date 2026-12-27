@@ -142,6 +142,44 @@ public class DatabaseUserRepository implements UserRepository {
     }
 
     @Override
+    public Optional<User> findUserByUserIdForUpdate(UUID userId) {
+        if (userId == null) {
+            throw new IllegalArgumentException("User id cannot be null");
+        }
+
+        String sql = """
+                SELECT
+                    user_id,
+                    issuer,
+                    subject,
+                    user_name,
+                    user_tag,
+                    default_space_id
+                FROM users
+                WHERE user_id = ?
+                FOR UPDATE
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, userId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
+                    return Optional.empty();
+                }
+
+                return Optional.of(mapUser(resultSet));
+            }
+        } catch (SQLException sqlException) {
+            throw new UserStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
     public List<User> searchUsersByNameAndTag(String query) {
         String sql = """
                 SELECT

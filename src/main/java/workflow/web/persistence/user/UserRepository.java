@@ -19,6 +19,10 @@ public interface UserRepository {
             UUID userId
     );
 
+    Optional<User> findUserByUserIdForUpdate(
+            UUID userId
+    );
+
     List<User> searchUsersByNameAndTag(
             String query
     );
