@@ -16,10 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
 public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionRepository {
     private final DataSource dataSource;
@@ -123,11 +120,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     throw new IllegalStateException("Could not create workflow");
                 }
 
-                return new UserWorkflowRoleIds(
-                        resultSet.getObject("user_id", UUID.class),
-                        resultSet.getString("workflow_id"),
-                        WorkflowRole.valueOf(resultSet.getString("role"))
-                );
+                return mapUserWorkflowRoleIds(resultSet);
             }
         } catch (SQLException sqlException) {
             throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
@@ -378,6 +371,137 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
         }
     }
 
+    @Override
+    public List<WorkflowRole> getRolesForUserWorkflow(UUID userId, String workflowId) {
+        String sql = """
+                SELECT role
+                FROM user_workflows
+                WHERE user_id = ?
+                    AND workflow_id = ?
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, userId);
+            statement.setString(2, workflowId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<WorkflowRole> workflowRoles = new ArrayList<>();
+
+                while(resultSet.next()) {
+                    workflowRoles.add(WorkflowRole.valueOf(resultSet.getString("role")));
+                }
+
+                return workflowRoles;
+            }
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
+    public List<UserWorkflowRoleIds> addUserWorkflowRoles(UUID userId, String workflowId, Set<WorkflowRole> workflowRoles) {
+        String sql = """
+                INSERT INTO user_workflows (user_id, workflow_id, role)
+                SELECT ?, ?, unnest(?)
+                RETURNING
+                    user_id,
+                    workflow_id,
+                    role
+                """;
+
+        Array workflowRolesArray = null;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement preparedStatement = connection.prepareStatement(sql)) {
+            workflowRolesArray = connection.createArrayOf(
+                    "text",
+                    workflowRoles.stream()
+                            .map(String::valueOf)
+                            .toArray(String[]::new)
+            );
+
+            preparedStatement.setObject(1, userId);
+            preparedStatement.setString(2, workflowId);
+            preparedStatement.setArray(3, workflowRolesArray);
+
+            try (ResultSet resultSet = preparedStatement.executeQuery()) {
+                List<UserWorkflowRoleIds> userWorkflowRoleIdsList = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    userWorkflowRoleIdsList.add(mapUserWorkflowRoleIds(resultSet));
+                }
+
+                return userWorkflowRoleIdsList;
+            }
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+
+            if (workflowRolesArray != null) {
+                try {
+                    workflowRolesArray.free();
+                } catch (SQLException sqlException) {
+                    throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+                }
+            }
+        }
+    }
+
+    @Override
+    public List<UserWorkflowRoleIds> deleteUserWorkflowRoles(UUID userId, String workflowId, Set<WorkflowRole> workflowRoles) {
+        String sql = """
+                DELETE FROM user_workflows
+                WHERE role = ANY(?)
+                RETURNING
+                    user_id,
+                    workflow_id,
+                    role
+                """;
+
+        Array workflowRolesArray = null;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement preparedStatement = connection.prepareStatement(sql)) {
+            workflowRolesArray = connection.createArrayOf(
+                    "text",
+                    workflowRoles.stream()
+                            .map(String::valueOf)
+                            .toArray(String[]::new)
+            );
+
+            preparedStatement.setArray(1, workflowRolesArray);
+
+            try (ResultSet resultSet = preparedStatement.executeQuery()) {
+                List<UserWorkflowRoleIds> userWorkflowRoleIdsList = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    userWorkflowRoleIdsList.add(mapUserWorkflowRoleIds(resultSet));
+                }
+
+                return userWorkflowRoleIdsList;
+            }
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+
+            if (workflowRolesArray != null) {
+                try {
+                    workflowRolesArray.free();
+                } catch (SQLException sqlException) {
+                    throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+                }
+            }
+        }
+    }
+
     // Use only for desktop version
     // Do not use on database with multiple users
     @Override
@@ -385,7 +509,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
         String sql = """
                 UPDATE workflow_definitions
                 SET space_id = ?
-                WHERE space_id = NULL
+                WHERE space_id IS NULL
                 """;
 
         Connection connection = DataSourceUtils.getConnection(dataSource);
@@ -438,6 +562,18 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     resultSet.getObject("user_id", UUID.class),
                     resultSet.getString("user_name"),
                     PersistenceUtilities.getRoleList(resultSet.getArray("roles"), WorkflowRole.class)
+            );
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    private UserWorkflowRoleIds mapUserWorkflowRoleIds(ResultSet resultSet) {
+        try {
+            return new UserWorkflowRoleIds(
+                    resultSet.getObject("user_id", UUID.class),
+                    resultSet.getString("workflow_id"),
+                    WorkflowRole.valueOf(resultSet.getString("role"))
             );
         } catch (SQLException sqlException) {
             throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
