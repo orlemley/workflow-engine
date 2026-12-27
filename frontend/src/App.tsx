@@ -1,5 +1,5 @@
 import {useNavigate, Route, Routes, NavLink} from "react-router-dom";
-import "./App.css";
+import "./css/App.css";
 import WorkflowRunsPage from "./pages/WorkflowRunsPage.tsx";
 import CompiledWorkflowsPage from "./pages/CompiledWorkflowsPage.tsx";
 import WorkflowsPage from "./pages/WorkflowsPage.tsx";
@@ -7,10 +7,12 @@ import CompiledWorkflowPage from "./pages/CompiledWorkflowPage.tsx";
 import WorkflowPageRoute from "./pages/WorkflowPageRoute.tsx";
 import WorkflowRunPageRoute from "./pages/WorkflowRunPageRoute.tsx";
 import HomePage from "./pages/HomePage.tsx";
-import {AuthProvider} from "./contexts/AuthProvider.tsx";
+import {AuthProvider, useAuth} from "./contexts/auth/AuthProvider.tsx";
 
 function Sidebar() {
     const navigate = useNavigate();
+
+    const {authenticated, retryAuthentication} = useAuth();
 
     return (
         <aside className="sidebar">
@@ -54,6 +56,28 @@ function Sidebar() {
                     >
                         Workflow Runs
                     </NavLink>
+                </div>
+
+                <div className="sidebar-login-area">
+                    {authenticated === "unauthenticated" ? (
+                        <a
+                            href="/oauth2/authorization/sso"
+                            className="login-link"
+                        >
+                            Login
+                        </a>
+                    ) : authenticated === "error" ? (
+                        <>
+                            <p role="alert">Error authenticating user</p>
+
+                            <button
+                                className="login-retry-button"
+                                onClick={retryAuthentication}
+                            >
+                                Retry
+                            </button>
+                        </>
+                    ) : null}
                 </div>
             </div>
         </aside>
