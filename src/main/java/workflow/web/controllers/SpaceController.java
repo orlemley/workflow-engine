@@ -25,6 +25,11 @@ public class SpaceController {
         return spaceService.createSpace(createSpaceRequest);
     }
 
+    @PutMapping("/{spaceId}/user-roles")
+    public boolean updateUserSpaceRoles(@PathVariable String spaceId, @RequestBody UpdateUserSpaceRolesRequest updateUserSpaceRolesRequest) {
+        return spaceService.updateUserSpaceRoles(spaceId, updateUserSpaceRolesRequest);
+    }
+
     @PostMapping("/{spaceId}/user-roles")
     UserSpaceRoleIdsResponse createUserSpaceRole(@PathVariable String spaceId, @RequestBody CreateUserSpaceRoleRequest createUserSpaceRoleRequest) {
         return spaceService.createUserSpaceRole(spaceId, createUserSpaceRoleRequest);

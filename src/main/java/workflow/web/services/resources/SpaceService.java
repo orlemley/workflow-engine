@@ -13,12 +13,11 @@ import workflow.web.persistence.authorization.SpaceRole;
 import workflow.web.persistence.space.*;
 import workflow.web.persistence.user.UserNotFoundException;
 import workflow.web.persistence.user.UserRepository;
-import workflow.web.security.CurrentUserProvider;
+import workflow.web.security.currentuser.CurrentUserProvider;
 import workflow.web.services.users.AuthorizationService;
 
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class SpaceService {
@@ -97,6 +96,41 @@ public class SpaceService {
 
         UserSpaceRoleIds userSpaceRoleIds = spaceRepository.createUserSpaceRole(spaceId, createUserSpaceRoleRequest);
         return spaceMapper.convertToUserSpaceRoleIdsResponse(userSpaceRoleIds);
+    }
+
+    @Transactional
+    public boolean updateUserSpaceRoles(String spaceId, UpdateUserSpaceRolesRequest updateUserSpaceRolesRequest) {
+        if (!(authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.MANAGE_PERMISSIONS))) {
+            if (authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to manage permissions for this space");
+            } else {
+                throw new SpaceNotFoundException(spaceId);
+            }
+        }
+
+        UUID userId = updateUserSpaceRolesRequest.userId;
+
+        userRepository.findUserByUserIdForUpdate(userId);
+
+        List<SpaceRole> spaceRoles = spaceRepository.getRolesForUserSpace(userId, spaceId);
+
+        Set<SpaceRole> existingSpaceRoles = new HashSet<>(spaceRoles);
+        Set<SpaceRole> updateSpaceRoles = new HashSet<>(updateUserSpaceRolesRequest.spaceRoles);
+
+        Set<SpaceRole> spaceRolesToDelete =
+                existingSpaceRoles.stream()
+                        .filter(role -> !(updateSpaceRoles.contains(role)))
+                        .collect(Collectors.toSet());
+
+        Set<SpaceRole> spaceRolesToAdd =
+                updateSpaceRoles.stream()
+                        .filter(role -> !(existingSpaceRoles.contains(role)))
+                        .collect(Collectors.toSet());
+
+        spaceRepository.deleteUserSpaceRoles(userId, spaceId, spaceRolesToDelete);
+        spaceRepository.addUserSpaceRoles(userId, spaceId, spaceRolesToAdd);
+
+        return true;
     }
 
     public SpaceResponse updateSpace(String spaceId, UpdateSpaceRequest updateSpaceRequest) {
