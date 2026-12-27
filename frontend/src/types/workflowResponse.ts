@@ -9,4 +9,5 @@ export type WorkflowResponse = {
     updateTime: string;
     workflowDefinition: WorkflowDefinitionDto;
     workflowLayout: WorkflowLayoutDto;
+    spaceId: string;
 };

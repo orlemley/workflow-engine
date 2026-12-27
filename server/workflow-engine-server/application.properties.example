@@ -1,0 +1,23 @@
+# Port inside the container.
+server.port=8080
+
+# Shared PostgreSQL database.
+
+# Create this database before starting the app.
+# Change "workflow_engine" if you use a different database name.
+spring.datasource.url=jdbc:postgresql://EXAMPLE_DATABASE_HOSTNAME:5432/workflow_engine
+
+spring.datasource.username=EXAMPLE_DATABASE_USER
+spring.datasource.password=EXAMPLE_DATABASE_PASSWORD
+
+# OIDC login provider.
+spring.security.oauth2.client.registration.sso.provider=sso
+spring.security.oauth2.client.registration.sso.client-id=EXAMPLE_CLIENT_ID
+spring.security.oauth2.client.registration.sso.client-secret=EXAMPLE_CLIENT_SECRET
+spring.security.oauth2.client.registration.sso.authorization-grant-type=authorization_code
+spring.security.oauth2.client.registration.sso.scope=openid,profile
+
+spring.security.oauth2.client.provider.sso.issuer-uri=https://EXAMPLE_ISSUER
+
+# Register this callback URL with the identity provider:
+# https://EXAMPLE_APPLICATION_HOSTNAME/login/oauth2/code/sso

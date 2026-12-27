@@ -1,0 +1,10 @@
+services:
+  app:
+    image: ghcr.io/MY_ACCOUNT/workflow-engine:1.1.0
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: server
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/config/application.properties
+    volumes:
+      - ./application.properties:/config/application.properties:ro
