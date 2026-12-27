@@ -105,11 +105,7 @@ public class DatabaseSpaceRepository implements SpaceRepository {
                     throw new IllegalStateException("Could not create space");
                 }
 
-                return new UserSpaceRoleIds(
-                        resultSet.getObject("user_id", UUID.class),
-                        resultSet.getString("space_id"),
-                        SpaceRole.valueOf(resultSet.getString("role"))
-                );
+                return mapUserSpaceRoleIds(resultSet);
             }
         } catch (SQLException sqlException) {
             throw new SpaceStorageException(sqlException.getMessage(), sqlException);
@@ -227,6 +223,137 @@ public class DatabaseSpaceRepository implements SpaceRepository {
     }
 
     @Override
+    public List<SpaceRole> getRolesForUserSpace(UUID userId, String spaceId) {
+        String sql = """
+                SELECT role
+                FROM user_spaces
+                WHERE user_id = ?
+                    AND space_id = ?
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, userId);
+            statement.setString(2, spaceId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<SpaceRole> spaceRoles = new ArrayList<>();
+
+                while(resultSet.next()) {
+                    spaceRoles.add(SpaceRole.valueOf(resultSet.getString("role")));
+                }
+
+                return spaceRoles;
+            }
+        } catch (SQLException sqlException) {
+            throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
+    public List<UserSpaceRoleIds> addUserSpaceRoles(UUID userId, String spaceId, Set<SpaceRole> spaceRoles) {
+        String sql = """
+                INSERT INTO user_spaces (user_id, space_id, role)
+                SELECT ?, ?, unnest(?)
+                RETURNING
+                    user_id,
+                    space_id,
+                    role
+                """;
+
+        Array spaceRolesArray = null;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement preparedStatement = connection.prepareStatement(sql)) {
+            spaceRolesArray = connection.createArrayOf(
+                    "text",
+                    spaceRoles.stream()
+                            .map(String::valueOf)
+                            .toArray(String[]::new)
+            );
+
+            preparedStatement.setObject(1, userId);
+            preparedStatement.setString(2, spaceId);
+            preparedStatement.setArray(3, spaceRolesArray);
+
+            try (ResultSet resultSet = preparedStatement.executeQuery()) {
+                List<UserSpaceRoleIds> userSpaceRoleIdsList = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    userSpaceRoleIdsList.add(mapUserSpaceRoleIds(resultSet));
+                }
+
+                return userSpaceRoleIdsList;
+            }
+        } catch (SQLException sqlException) {
+            throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+
+            if (spaceRolesArray != null) {
+                try {
+                    spaceRolesArray.free();
+                } catch (SQLException sqlException) {
+                    throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+                }
+            }
+        }
+    }
+
+    @Override
+    public List<UserSpaceRoleIds> deleteUserSpaceRoles(UUID userId, String spaceId, Set<SpaceRole> spaceRoles) {
+        String sql = """
+                DELETE FROM user_spaces
+                WHERE role = ANY(?)
+                RETURNING
+                    user_id,
+                    space_id,
+                    role
+                """;
+
+        Array spaceRolesArray = null;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement preparedStatement = connection.prepareStatement(sql)) {
+            spaceRolesArray = connection.createArrayOf(
+                    "text",
+                    spaceRoles.stream()
+                            .map(String::valueOf)
+                            .toArray(String[]::new)
+            );
+
+            preparedStatement.setArray(1, spaceRolesArray);
+
+            try (ResultSet resultSet = preparedStatement.executeQuery()) {
+                List<UserSpaceRoleIds> userSpaceRoleIdsList = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    userSpaceRoleIdsList.add(mapUserSpaceRoleIds(resultSet));
+                }
+
+                return userSpaceRoleIdsList;
+            }
+        } catch (SQLException sqlException) {
+            throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+
+            if (spaceRolesArray != null) {
+                try {
+                    spaceRolesArray.free();
+                } catch (SQLException sqlException) {
+                    throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+                }
+            }
+        }
+    }
+
+    @Override
     public boolean hasSpaceRole(UUID userId, String spaceId, SpaceRole spaceRole) {
         String sql = """
                 SELECT 1
@@ -271,6 +398,18 @@ public class DatabaseSpaceRepository implements SpaceRepository {
                     resultSet.getObject("user_id", UUID.class),
                     resultSet.getString("user_name"),
                     PersistenceUtilities.getRoleList(resultSet.getArray("roles"), SpaceRole.class)
+            );
+        } catch (SQLException sqlException) {
+            throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    private UserSpaceRoleIds mapUserSpaceRoleIds(ResultSet resultSet) {
+        try {
+            return new UserSpaceRoleIds(
+                    resultSet.getObject("user_id", UUID.class),
+                    resultSet.getString("space_id"),
+                    SpaceRole.valueOf(resultSet.getString("role"))
             );
         } catch (SQLException sqlException) {
             throw new SpaceStorageException(sqlException.getMessage(), sqlException);

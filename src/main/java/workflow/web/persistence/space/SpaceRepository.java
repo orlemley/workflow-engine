@@ -7,6 +7,7 @@ import workflow.web.persistence.authorization.SpaceRole;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface SpaceRepository {
@@ -34,6 +35,23 @@ public interface SpaceRepository {
 
     List<UserSpaceRoles> getSpaceRoles(
             String spaceId
+    );
+
+    List<SpaceRole> getRolesForUserSpace(
+            UUID userId,
+            String spaceId
+    );
+
+    List<UserSpaceRoleIds> addUserSpaceRoles(
+            UUID userId,
+            String spaceId,
+            Set<SpaceRole> spaceRoles
+    );
+
+    List<UserSpaceRoleIds> deleteUserSpaceRoles(
+            UUID userId,
+            String spaceId,
+            Set<SpaceRole> spaceRoles
     );
 
     boolean hasSpaceRole(
