@@ -15,28 +15,13 @@ import workflow.web.security.OidcLoginSuccessResponder;
 @Profile("desktop")
 public class DesktopSecurityConfiguration {
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, OidcLoginSuccessResponder oidcLoginSuccessResponder) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
         httpSecurity.authorizeHttpRequests(requests -> requests
-                        .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/actuator/health/readiness")
+                        .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/actuator/health/readiness", "/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
                         .permitAll()
-                        .requestMatchers("/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
-                        .authenticated()
                         .anyRequest()
-                        .denyAll()
-                )
-                .oauth2Login(oauth -> oauth.successHandler(oidcLoginSuccessResponder))
-                .exceptionHandling(exceptions -> exceptions
-                        .defaultAuthenticationEntryPointFor(
-                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
-                                PathPatternRequestMatcher.withDefaults().matcher("/api/**")
-                        )
-                );
+                        .denyAll());
 
         return httpSecurity.build();
-    }
-
-    @Bean
-    SecurityContextLogoutHandler securityContextLogoutHandler() {
-        return new SecurityContextLogoutHandler();
     }
 }
