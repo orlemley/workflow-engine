@@ -31,8 +31,13 @@ public class SpaceController {
     }
 
     @PostMapping("/{spaceId}/user-roles")
-    UserSpaceRoleIdsResponse createUserSpaceRole(@PathVariable String spaceId, @RequestBody CreateUserSpaceRoleRequest createUserSpaceRoleRequest) {
+    public UserSpaceRoleIdsResponse createUserSpaceRole(@PathVariable String spaceId, @RequestBody CreateUserSpaceRoleRequest createUserSpaceRoleRequest) {
         return spaceService.createUserSpaceRole(spaceId, createUserSpaceRoleRequest);
+    }
+
+    @PostMapping("/{spaceId}/user-roles/transfer-ownership")
+    public UserSpaceRoleIdsResponse transferSpaceOwnership(@PathVariable String spaceId, @RequestBody TransferOwnershipRequest transferOwnershipRequest) {
+        return spaceService.transferSpaceOwnership(spaceId, transferOwnershipRequest);
     }
 
     @PutMapping("/{spaceId}")

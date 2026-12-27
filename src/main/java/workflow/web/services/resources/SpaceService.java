@@ -89,6 +89,12 @@ public class SpaceService {
             }
         }
 
+        SpaceRole requestSpaceRole = createUserSpaceRoleRequest.spaceRole;
+
+        if (requestSpaceRole == SpaceRole.OWNER) {
+            throw new AuthorizationDeclinedException("The space role Owner cannot be assigned through normal user space role updates");
+        }
+
         UUID userId = createUserSpaceRoleRequest.userId;
 
         userRepository.findUserByUserId(userId).orElseThrow(() -> new UserNotFoundException("User with id '" + userId + "' does not exist"));
@@ -106,6 +112,12 @@ public class SpaceService {
             } else {
                 throw new SpaceNotFoundException(spaceId);
             }
+        }
+
+        List<SpaceRole> requestSpaceRoles = updateUserSpaceRolesRequest.spaceRoles;
+
+        if (requestSpaceRoles.contains(SpaceRole.OWNER)) {
+            throw new AuthorizationDeclinedException("The space role Owner cannot be assigned through normal user space role updates");
         }
 
         UUID userId = updateUserSpaceRolesRequest.userId;
@@ -131,6 +143,39 @@ public class SpaceService {
         spaceRepository.addUserSpaceRoles(userId, spaceId, spaceRolesToAdd);
 
         return true;
+    }
+
+    @Transactional
+    public UserSpaceRoleIdsResponse transferSpaceOwnership(String spaceId, TransferOwnershipRequest transferOwnershipRequest) {
+        UUID currentUserId = currentUserProvider.getCurrentUser().getUserId();
+
+        userRepository.findUserByUserIdForUpdate(currentUserId);
+
+        if (!(authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.TRANSFER_OWNERSHIP))) {
+            if (authorizationService.currentUserHasSpacePermission(spaceId, SpacePermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to transfer ownership of this space");
+            } else {
+                throw new SpaceNotFoundException(spaceId);
+            }
+        }
+
+        UUID recipientUserId = transferOwnershipRequest.recipientUserId;
+
+        List<SpaceRole> requesterSpaceRoles = spaceRepository.getRolesForUserSpace(recipientUserId, spaceId);
+
+        if (!(requesterSpaceRoles.contains(SpaceRole.OWNER))) {
+            throw new IllegalStateException("User trying to transfer space ownership has TRANSFER_OWNERSHIP permission but not OWNER role");
+        }
+
+        boolean deleted = spaceRepository.deleteUserSpaceRole(spaceId, new DeleteUserSpaceRoleRequest(currentUserId, SpaceRole.OWNER));
+
+        if (!(deleted)) {
+            throw new IllegalStateException("User has OWNER space role but OWNER role could not be deleted for that user");
+        }
+
+        UserSpaceRoleIds userSpaceRoleIds = spaceRepository.createUserSpaceRole(spaceId, new CreateUserSpaceRoleRequest(recipientUserId, SpaceRole.OWNER));
+
+        return spaceMapper.convertToUserSpaceRoleIdsResponse(userSpaceRoleIds);
     }
 
     public SpaceResponse updateSpace(String spaceId, UpdateSpaceRequest updateSpaceRequest) {

@@ -2,6 +2,7 @@ package workflow.web.persistence.space;
 
 import workflow.web.dto.space.CreateSpaceRequest;
 import workflow.web.dto.space.CreateUserSpaceRoleRequest;
+import workflow.web.dto.space.DeleteUserSpaceRoleRequest;
 import workflow.web.dto.space.UpdateSpaceRequest;
 import workflow.web.persistence.authorization.SpaceRole;
 
@@ -22,6 +23,11 @@ public interface SpaceRepository {
     UserSpaceRoleIds createUserSpaceRole(
             String spaceId,
             CreateUserSpaceRoleRequest createUserSpaceRoleRequest
+    );
+
+    boolean deleteUserSpaceRole(
+            String spaceId,
+            DeleteUserSpaceRoleRequest deleteUserSpaceRoleRequest
     );
 
     SpaceUpdateResult updateSpace(

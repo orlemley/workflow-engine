@@ -3,6 +3,7 @@ package workflow.web.persistence.space;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import workflow.web.dto.space.CreateSpaceRequest;
 import workflow.web.dto.space.CreateUserSpaceRoleRequest;
+import workflow.web.dto.space.DeleteUserSpaceRoleRequest;
 import workflow.web.dto.space.UpdateSpaceRequest;
 import workflow.web.persistence.PersistenceUtilities;
 import workflow.web.persistence.UpdateStatus;
@@ -107,6 +108,32 @@ public class DatabaseSpaceRepository implements SpaceRepository {
 
                 return mapUserSpaceRoleIds(resultSet);
             }
+        } catch (SQLException sqlException) {
+            throw new SpaceStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
+    @Override
+    public boolean deleteUserSpaceRole(String spaceId, DeleteUserSpaceRoleRequest deleteUserSpaceRoleRequest) {
+        String sql = """
+                DELETE FROM user_spaces
+                WHERE user_id = ?
+                    AND space_id = ?
+                    AND role = ?
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, deleteUserSpaceRoleRequest.userId);
+            statement.setString(2, spaceId);
+            statement.setString(3, String.valueOf(deleteUserSpaceRoleRequest.spaceRole));
+
+            int updated = statement.executeUpdate();
+
+            return updated > 0;
         } catch (SQLException sqlException) {
             throw new SpaceStorageException(sqlException.getMessage(), sqlException);
         } finally {
