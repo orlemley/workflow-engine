@@ -29,6 +29,9 @@ import {getApiErrorResponse} from "../utils/errorHandling.ts";
 import {validFormatIdentifier} from "../utils/identifiers.ts";
 import {apiFetch} from "../lib/api/wrapper.ts";
 import type {PendingWorkflowSave} from "../types/pendingWorkflowSave.ts";
+import {PermissionsModal} from "../components/PermissionsModal.tsx";
+import {WORKFLOW_ROLES} from "../types/roles/workflowroles/workflowRole.ts";
+import {useAuth} from "../contexts/auth/AuthProvider.tsx";
 
 const referenceCollector = new OutputReferenceCollector();
 
@@ -225,6 +228,10 @@ function WorkflowPage() {
     const configSelection = useRef({start: 0, end: 0});
     const [configReferenceMode, setConfigReferenceMode] = useState<"jsonValue" | "insideString">("jsonValue");
 
+    const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
+
+    const {applicationMode} = useAuth();
+
     // Adds event listener if it's not safe to leave
     // Cleanup removes it at every update and then doesn't set another one if it's not needed
     useEffect(() => {
@@ -283,6 +290,10 @@ function WorkflowPage() {
     useEffect(() => {
         const pendingWorkflowSaveJson = sessionStorage.getItem("pendingWorkflowSave");
 
+        if (!(workflowId)) {
+            return;
+        }
+
         if (pendingWorkflowSaveJson !== null) {
             const pendingWorkflowSave: PendingWorkflowSave = JSON.parse(pendingWorkflowSaveJson)
 
@@ -293,12 +304,10 @@ function WorkflowPage() {
                 setEdges(pendingWorkflowSave.edges);
                 setSavedSnapshot(pendingWorkflowSave.savedSnapshot);
 
+                setLoadedWorkflowId(workflowId);
+
                 return;
             }
-        }
-
-        if (!(workflowId)) {
-            return;
         }
 
         const controller = new AbortController();
@@ -885,9 +894,9 @@ function WorkflowPage() {
             savedSnapshot: savedSnapshot
         };
 
-        sessionStorage.setItem("pendingWorkflowSave", JSON.stringify(pendingWorkflowSave));
-
         try {
+            sessionStorage.setItem("pendingWorkflowSave", JSON.stringify(pendingWorkflowSave));
+
             const response = await apiFetch(
                 url,
                 {
@@ -1088,9 +1097,22 @@ function WorkflowPage() {
                     </div>
 
                     <div className="workflow-page-actions">
-                        <p>Apply configuration and condition edits before saving.</p>
-
                         <div className="workflow-page-actions-buttons">
+                            {applicationMode === "server" && (
+                                <div className="workflow-permissions-button-area">
+                                    <button
+                                        className="workflow-action-button manage-permissions-button"
+                                        type="button"
+                                        onClick={() => setPermissionsModalOpen(true)}
+                                        disabled={isNewWorkflow || loadedWorkflowId !== workflowId || saving}
+                                    >
+                                        Manage workflow permissions
+                                    </button>
+                                </div>
+                            )}
+
+                            <p>Apply configuration and condition edits before saving.</p>
+
                             <button
                                 className="workflow-action-button"
                                 type="button"
@@ -1498,6 +1520,19 @@ function WorkflowPage() {
                     </div>
                 )}
             </aside>
+
+            {applicationMode === "server"
+                && permissionsModalOpen
+                && !(isNewWorkflow)
+                && loadedWorkflowId === workflowId
+                && (
+                <PermissionsModal
+                    resourceType="workflows"
+                    resourceId={workflowId}
+                    roles={WORKFLOW_ROLES}
+                    onClose={() => setPermissionsModalOpen(false)}
+                />
+            )}
         </div>
     );
 }
