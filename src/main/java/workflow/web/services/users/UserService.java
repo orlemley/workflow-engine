@@ -10,8 +10,9 @@ import workflow.web.persistence.authorization.SpaceRole;
 import workflow.web.persistence.space.Space;
 import workflow.web.persistence.space.SpaceRepository;
 import workflow.web.persistence.user.User;
+import workflow.web.persistence.user.UserNotFoundException;
 import workflow.web.persistence.user.UserRepository;
-import workflow.web.security.CurrentUserProvider;
+import workflow.web.security.currentuser.CurrentUserProvider;
 
 import java.util.List;
 import java.util.Locale;
@@ -96,6 +97,12 @@ public class UserService {
 
     public UserResponse getCurrentUser() {
         return userMapper.convertToUserResponse(currentUserProvider.getCurrentUser());
+    }
+
+    public UserResponse getUser(UUID userId) {
+        User user = userRepository.findUserByUserId(userId).orElseThrow(() -> new UserNotFoundException("Could not find user "));
+
+        return userMapper.convertToUserResponse(user);
     }
 
     public List<UserResponse> searchUsersByNameAndTag(String query) {
