@@ -32,6 +32,7 @@ import type {PendingWorkflowSave} from "../types/pendingWorkflowSave.ts";
 import {PermissionsModal} from "../components/PermissionsModal.tsx";
 import {WORKFLOW_ROLES} from "../types/roles/workflowroles/workflowRole.ts";
 import {useAuth} from "../contexts/auth/AuthProvider.tsx";
+import {getWorkflowDraftKey, readWorkflowDraft, workflowDraftMatchesVersion} from "../utils/workflowDraftStorage.ts";
 
 const referenceCollector = new OutputReferenceCollector();
 
@@ -208,6 +209,11 @@ function WorkflowPage() {
     const [saving, setSaving] = useState(false);
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
     const [saveError, setSaveError] = useState<string | null>(null);
+    const [pendingRecovery, setPendingRecovery] = useState<PendingWorkflowSave | null>(null);
+    const [draftError, setDraftError] = useState<string | null>(null);
+    const [draftConflict, setDraftConflict] = useState(false);
+    const [workflowRefreshNumber, setWorkflowRefreshNumber] = useState(0);
+    const ignoredDraftKey = useRef<string | null>(null);
 
     const [compiling, setCompiling] = useState(false);
     const [compileError, setCompileError] = useState<string | null>(null);
@@ -230,7 +236,9 @@ function WorkflowPage() {
 
     const [permissionsModalOpen, setPermissionsModalOpen] = useState(false);
 
-    const {applicationMode} = useAuth();
+    const {applicationMode, currentUser, authenticated} = useAuth();
+    const currentUserId = currentUser?.userId;
+    const draftStorageKey = currentUserId ? getWorkflowDraftKey(currentUserId, workflowId) : null;
 
     // Adds event listener if it's not safe to leave
     // Cleanup removes it at every update and then doesn't set another one if it's not needed
@@ -288,34 +296,38 @@ function WorkflowPage() {
     }, [taskTypesRefreshNumber]);
 
     useEffect(() => {
-        const pendingWorkflowSaveJson = sessionStorage.getItem("pendingWorkflowSave");
-
-        if (!(workflowId)) {
+        if (!(currentUserId) || authenticated !== "authenticated") {
             return;
-        }
-
-        if (pendingWorkflowSaveJson !== null) {
-            const pendingWorkflowSave: PendingWorkflowSave = JSON.parse(pendingWorkflowSaveJson)
-
-            if (pendingWorkflowSave && pendingWorkflowSave.workflowId === workflowId) {
-                setWorkflowVersion(pendingWorkflowSave.workflowVersion);
-                setWorkflowName(pendingWorkflowSave.workflowName);
-                setNodes(pendingWorkflowSave.nodes);
-                setEdges(pendingWorkflowSave.edges);
-                setSavedSnapshot(pendingWorkflowSave.savedSnapshot);
-
-                setLoadedWorkflowId(workflowId);
-
-                return;
-            }
         }
 
         const controller = new AbortController();
 
+        function offerDraftRecovery(version: number | null) {
+            if (!(currentUserId)) {
+                return;
+            }
+
+            if (ignoredDraftKey.current === getWorkflowDraftKey(currentUserId, workflowId)) {
+                return;
+            }
+
+            try {
+                const draft = readWorkflowDraft(sessionStorage, currentUserId, workflowId);
+
+                if (draft !== null) {
+                    setPendingRecovery(draft);
+                    setDraftConflict(!workflowDraftMatchesVersion(draft, version));
+                }
+            } catch (error) {
+                setDraftError(error instanceof Error ? error.message : "Could not read workflow draft.");
+            }
+        }
+
         async function loadWorkflow() {
             try {
                 if (!(workflowId)) {
-                    throw new Error("Missing Workflow ID")
+                    offerDraftRecovery(null);
+                    return;
                 }
 
                 const response = await apiFetch(
@@ -371,6 +383,7 @@ function WorkflowPage() {
                 setLoadError(null);
                 setLoadedWorkflowId(workflow.id);
                 setSavedSnapshot(getWorkflowSnapshot(workflow.name, loadedNodes, loadedEdges));
+                offerDraftRecovery(workflow.version);
             } catch (error) {
                 if (!(controller.signal.aborted)) {
                     setLoadError(error instanceof Error ? error.message : "Could not load workflow");
@@ -381,7 +394,64 @@ function WorkflowPage() {
         void loadWorkflow();
 
         return () => controller.abort();
-    }, [workflowId, setNodes, setEdges]);
+    }, [workflowId, currentUserId, authenticated, workflowRefreshNumber, setNodes, setEdges]);
+
+    function handleRestoreDraft() {
+        if (!(pendingRecovery) || draftConflict) {
+            return;
+        }
+
+        // Keep the draft's original version so another user's save still causes a conflict.
+        setWorkflowVersion(pendingRecovery.workflowVersion);
+        setWorkflowName(pendingRecovery.workflowName);
+        setNodes(pendingRecovery.nodes);
+        setEdges(pendingRecovery.edges);
+        setSavedSnapshot(pendingRecovery.savedSnapshot);
+        setPendingRecovery(null);
+    }
+
+    function handleDownloadDraft() {
+        try {
+            const json = pendingRecovery ? JSON.stringify(pendingRecovery, null, 2)
+                : draftStorageKey ? sessionStorage.getItem(draftStorageKey) : null;
+
+            if (json === null) {
+                throw new Error("No workflow draft is available to download.");
+            }
+
+            const url = URL.createObjectURL(new Blob([json], {type: "application/json"}));
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `workflow-draft-${workflowId ?? "new"}.json`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 0);
+        } catch (error) {
+            setDraftError(error instanceof Error ? error.message : "Could not download workflow draft.");
+        }
+    }
+
+    function handleDiscardDraft() {
+        try {
+            if (draftStorageKey !== null) {
+                sessionStorage.removeItem(draftStorageKey);
+            }
+        } catch {
+            setSaveMessage("The draft could not be removed from browser storage. It will be ignored until you leave this page.");
+        }
+
+        ignoredDraftKey.current = draftStorageKey;
+        setPendingRecovery(null);
+        setDraftError(null);
+        setDraftConflict(false);
+        setSaveError(null);
+
+        if (workflowId) {
+            setLoadedWorkflowId(null);
+            setWorkflowRefreshNumber(value => value + 1);
+        }
+    }
 
     // Small useEffect just to clear the save message when it becomes stale
     // This could be done by clearing it in all the places where hasUnsavedChanges or hasUnappliedChanges is set to true,
@@ -810,7 +880,7 @@ function WorkflowPage() {
     async function handleSaveWorkflow() {
         // Return if compiling here because the one place we don't want something to be able to be saved
         // is when it might introduce a race between compiling and saving or cause partial state to compile
-        if (saving || compiling) {
+        if (saving || compiling || pendingRecovery || draftError || !(currentUserId) || authenticated !== "authenticated") {
             return;
         }
 
@@ -886,6 +956,7 @@ function WorkflowPage() {
         setSaving(true);
 
         const pendingWorkflowSave: PendingWorkflowSave = {
+            userId: currentUserId,
             workflowId: workflowId,
             workflowVersion: workflowVersion,
             workflowName: workflowName,
@@ -893,9 +964,15 @@ function WorkflowPage() {
             edges: edges,
             savedSnapshot: savedSnapshot
         };
+        const saveDraftKey = getWorkflowDraftKey(currentUserId, workflowId);
 
         try {
-            sessionStorage.setItem("pendingWorkflowSave", JSON.stringify(pendingWorkflowSave));
+            // A storage failure should not prevent saving the workflow to the server.
+            try {
+                sessionStorage.setItem(saveDraftKey, JSON.stringify(pendingWorkflowSave));
+            } catch {
+                setSaveMessage("Browser draft recovery is unavailable. Keep this page open if saving fails.");
+            }
 
             const response = await apiFetch(
                 url,
@@ -912,7 +989,9 @@ function WorkflowPage() {
                 const apiError = await getApiErrorResponse(response);
 
                 if (apiError?.code === "WORKFLOW_VERSION_CONFLICT") {
-                    throw new Error("This workflow has changed since you loaded it. Reload it before saving again.");
+                    setPendingRecovery(pendingWorkflowSave);
+                    setDraftConflict(true);
+                    throw new Error("This workflow has changed since you loaded it. Download your draft or discard it and load the latest workflow.");
                 } else if (apiError?.code === "VALIDATION_FAILED") {
                     throw new Error("Some of the workflow information is invalid.");
                 } else {
@@ -922,7 +1001,11 @@ function WorkflowPage() {
 
             const savedWorkflow: WorkflowResponse = await response.json();
 
-            sessionStorage.removeItem("pendingWorkflowSave");
+            try {
+                sessionStorage.removeItem(saveDraftKey);
+            } catch {
+                setSaveMessage("Workflow saved, but the browser draft could not be removed.");
+            }
 
             setSavedSnapshot(submittedSnapshot);
 
@@ -1055,12 +1138,52 @@ function WorkflowPage() {
     // Useful so that I don't have to think about JSX when catching errors
     // I tried to use a similar pattern with other things to display
     // A goal is to separate state from display in the code
+    if (authenticated !== "authenticated" || !(currentUserId)) {
+        return <p>{authenticated === "loading" ? "Loading user..." : "Sign in to edit workflows."}</p>;
+    }
+
     if (loadError) {
         return <p role="alert">{loadError}</p>;
     }
 
     if (!(isNewWorkflow) && loadedWorkflowId !== workflowId) {
         return <p>Loading workflow...</p>;
+    }
+
+    if (pendingRecovery || draftError) {
+        return (
+            <div>
+                {blocker.state === "blocked" && (
+                    <div>
+                        <p>You have unfinished changes. Leave without saving them?</p>
+                        <button type="button" onClick={() => blocker.reset()}>Stay</button>
+                        <button type="button" onClick={() => blocker.proceed()}>Leave without saving</button>
+                    </div>
+                )}
+
+                <p>
+                    {draftConflict ? "This draft is based on an older workflow version. It cannot overwrite the latest workflow."
+                        : pendingRecovery ? "A draft from an unfinished save is available. Restore it or discard it to continue."
+                            : "The saved workflow draft could not be read."}
+                </p>
+
+                {draftError ? <p role="alert">{draftError}</p> : null}
+
+                {pendingRecovery && !(draftConflict) && !(draftError) && (
+                    <button className="workflow-action-button" type="button" onClick={handleRestoreDraft}>
+                        Restore draft
+                    </button>
+                )}
+
+                <button className="workflow-action-button" type="button" onClick={handleDownloadDraft}>
+                    Download draft
+                </button>
+
+                <button className="workflow-action-button" type="button" onClick={handleDiscardDraft}>
+                    {isNewWorkflow ? "Discard draft" : "Discard draft and load latest"}
+                </button>
+            </div>
+        );
     }
 
     return (

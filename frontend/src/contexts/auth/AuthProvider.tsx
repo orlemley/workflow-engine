@@ -6,6 +6,7 @@ import {getApiErrorResponse} from "../../utils/errorHandling.ts";
 import type {ApiErrorResponse} from "../../types/apiErrorResponse.ts";
 import type {ApplicationMode} from "../../types/applicationmode/applicationMode.ts";
 import type {ApplicationModeResponse} from "../../types/applicationmode/applicationModeResponse.ts";
+import type {UserResponse} from "../../types/users/userResponse.ts";
 
 type AuthProviderProps = {
     children: ReactNode;
@@ -15,6 +16,7 @@ type AuthContextValue = {
     authenticated: AuthenticationStatus;
     setAuthenticated: (value: AuthenticationStatus) => void;
     applicationMode: ApplicationMode | null;
+    currentUser: UserResponse | null;
     retryAuthentication: () => void;
 }
 
@@ -33,6 +35,7 @@ export function useAuth() {
 export function AuthProvider({children}: AuthProviderProps) {
     const [authenticated, setAuthenticated] = useState<AuthenticationStatus>("loading");
     const [applicationMode, setApplicationMode] = useState<ApplicationMode | null>(null);
+    const [currentUser, setCurrentUser] = useState<UserResponse | null>(null);
     const [authenticationRefreshNumber, setAuthenticationRefreshNumber] = useState(0);
 
     useEffect(() => {
@@ -40,6 +43,7 @@ export function AuthProvider({children}: AuthProviderProps) {
 
         async function loadAuthentication() {
             setAuthenticated("loading");
+            setCurrentUser(null);
             setCsrfToken(null);
 
             try {
@@ -79,6 +83,8 @@ export function AuthProvider({children}: AuthProviderProps) {
                     }
                 }
 
+                const userData: UserResponse = await userResponse.json();
+
                 if (fetchedApplicationMode === "server") {
                     const csrfResponse = await fetch(
                         "/api/csrf",
@@ -111,6 +117,7 @@ export function AuthProvider({children}: AuthProviderProps) {
                 }
 
                 if (!(controller.signal.aborted)) {
+                    setCurrentUser(userData);
                     setAuthenticated("authenticated");
                 }
             } catch (error) {
@@ -128,6 +135,7 @@ export function AuthProvider({children}: AuthProviderProps) {
 
     useEffect(() => {
         setLogout(() => {
+            setCurrentUser(null);
             if (applicationMode === "desktop") {
                 setAuthenticated("error");
             } else {
@@ -144,7 +152,7 @@ export function AuthProvider({children}: AuthProviderProps) {
     }
 
     return (
-        <AuthContext.Provider value={{authenticated, setAuthenticated, applicationMode, retryAuthentication}}>
+        <AuthContext.Provider value={{authenticated, setAuthenticated, applicationMode, currentUser, retryAuthentication}}>
             {children}
         </AuthContext.Provider>
     )
