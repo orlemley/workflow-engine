@@ -89,6 +89,27 @@
   font-weight: 600;
 }
 
+.login-link {
+  display: block;
+  width: 100%;
+  padding: 0.7rem 0.8rem;
+  border: none;
+  border-radius: 6px;
+  background: #2563eb;
+  color: #fff;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.login-link:hover {
+  background: #1d4ed8;
+}
+
+.login-link:active {
+  background: #1e40af;
+}
+
 .content {
   flex: 1;
   min-width: 0;
@@ -218,13 +239,17 @@
           0 2px 5px rgba(0, 0, 0, 0.12);
 }
 
-.workflow-page {
+.workflows-page,
+.compiled-workflows-page,
+.workflow-runs-page {
   display: flex;
-  flex: 1;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
-  gap: 16px;
-  overflow: hidden;
+  padding: 12px;
 }
 
 .workflow-page-main {
@@ -237,6 +262,7 @@
 
 .workflow-page-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
@@ -266,6 +292,8 @@
 }
 
 .workflow-page-actions {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -275,7 +303,20 @@
 
 .workflow-page-actions-buttons {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
   gap: 8px;
+}
+
+.workflow-page-actions-buttons .workflow-action-button {
+  white-space: nowrap;
+}
+
+.workflow-page-actions-buttons > p {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: right;
 }
 
 .workflow-page-actions-conditional-text {
@@ -396,17 +437,7 @@
   box-sizing: border-box;
 }
 
-.compiled-workflow-page {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  overflow: hidden;
-}
-
-.compiled-workflow-header {
+.compiled-workflow-page-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -716,17 +747,6 @@
 }
 
 .compiled-workflows-page {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  margin-left: 12px;
-  margin-right: 12px;
-}
-
-.workflow-runs-page {
   display: flex;
   flex-direction: column;
   gap: 20px;
