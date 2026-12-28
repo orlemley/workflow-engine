@@ -1,0 +1,1 @@
+export type PermissionsResourceType = "workflows" | "spaces";
