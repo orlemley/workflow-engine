@@ -132,4 +132,13 @@ public class ApiExceptionHandler {
                 .status(HttpStatus.CONFLICT)
                 .body(apiErrorResponse);
     }
+
+    @ExceptionHandler(UnknownApplicationModeException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnknownApplicationModeException(UnknownApplicationModeException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("UNKNOWN_APPLICATION_MODE", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(apiErrorResponse);
+    }
 }

@@ -2,6 +2,10 @@ import {createContext, useState, useEffect, useContext} from "react";
 import type {ReactNode} from "react";
 import {setCsrfToken, setLogout} from "../../lib/api/wrapper.ts";
 import type {AuthenticationStatus} from "./authenticationStatus.ts";
+import {getApiErrorResponse} from "../../utils/errorHandling.ts";
+import type {ApiErrorResponse} from "../../types/apiErrorResponse.ts";
+import type {ApplicationMode} from "../../types/applicationmode/applicationMode.ts";
+import type {ApplicationModeResponse} from "../../types/applicationmode/applicationModeResponse.ts";
 
 type AuthProviderProps = {
     children: ReactNode;
@@ -10,6 +14,7 @@ type AuthProviderProps = {
 type AuthContextValue = {
     authenticated: AuthenticationStatus;
     setAuthenticated: (value: AuthenticationStatus) => void;
+    applicationMode: ApplicationMode | null;
     retryAuthentication: () => void;
 }
 
@@ -27,6 +32,7 @@ export function useAuth() {
 
 export function AuthProvider({children}: AuthProviderProps) {
     const [authenticated, setAuthenticated] = useState<AuthenticationStatus>("loading");
+    const [applicationMode, setApplicationMode] = useState<ApplicationMode | null>(null);
     const [authenticationRefreshNumber, setAuthenticationRefreshNumber] = useState(0);
 
     useEffect(() => {
@@ -34,8 +40,27 @@ export function AuthProvider({children}: AuthProviderProps) {
 
         async function loadAuthentication() {
             setAuthenticated("loading");
+            setCsrfToken(null);
 
             try {
+                const applicationModeResponse = await fetch(
+                    "/api/application-mode",
+                    {signal: controller.signal}
+                )
+
+                if (!(applicationModeResponse.ok)) {
+                    const apiErrorResponse: ApiErrorResponse | null = await getApiErrorResponse(applicationModeResponse);
+
+                    throw new Error(apiErrorResponse?.message ?? "Failed to get application mode");
+                }
+
+                const applicationModeData: ApplicationModeResponse = await applicationModeResponse.json();
+                const fetchedApplicationMode: ApplicationMode = applicationModeData.applicationMode;
+
+                if (!(controller.signal.aborted)) {
+                    setApplicationMode(fetchedApplicationMode);
+                }
+
                 const userResponse = await fetch(
                     "/api/users/me",
                     {signal: controller.signal}
@@ -54,33 +79,35 @@ export function AuthProvider({children}: AuthProviderProps) {
                     }
                 }
 
-                const csrfResponse = await fetch(
-                    "/api/csrf",
-                    {signal: controller.signal}
-                )
-
-                if (!(csrfResponse.ok)) {
-                    if (csrfResponse.status === 401) {
-                        if (!(controller.signal.aborted)) {
-                            setAuthenticated("unauthenticated");
-                            setCsrfToken(null);
-                        }
-
-                        return;
-                    } else {
-                        throw new Error(`Could not get CSRF token (${csrfResponse.status})`)
-                    }
-                }
-
-                const csrfData = await csrfResponse.json();
-
-                if (!(controller.signal.aborted)) {
-                    setCsrfToken(
-                        {
-                            headerName: csrfData.headerName,
-                            token: csrfData.token
-                        }
+                if (fetchedApplicationMode === "server") {
+                    const csrfResponse = await fetch(
+                        "/api/csrf",
+                        {signal: controller.signal}
                     )
+
+                    if (!(csrfResponse.ok)) {
+                        if (csrfResponse.status === 401) {
+                            if (!(controller.signal.aborted)) {
+                                setAuthenticated("unauthenticated");
+                                setCsrfToken(null);
+                            }
+
+                            return;
+                        } else {
+                            throw new Error(`Could not get CSRF token (${csrfResponse.status})`)
+                        }
+                    }
+
+                    const csrfData = await csrfResponse.json();
+
+                    if (!(controller.signal.aborted)) {
+                        setCsrfToken(
+                            {
+                                headerName: csrfData.headerName,
+                                token: csrfData.token
+                            }
+                        )
+                    }
                 }
 
                 if (!(controller.signal.aborted)) {
@@ -94,25 +121,30 @@ export function AuthProvider({children}: AuthProviderProps) {
             }
         }
 
-        setLogout(() => {
-            setAuthenticated("unauthenticated");
-            setCsrfToken(null);
-        });
-
         loadAuthentication();
 
-        return () => {
-            controller.abort()
-            setLogout(null);
-        }
+        return () => controller.abort();
     }, [authenticationRefreshNumber]);
+
+    useEffect(() => {
+        setLogout(() => {
+            if (applicationMode === "desktop") {
+                setAuthenticated("error");
+            } else {
+                setAuthenticated("unauthenticated");
+            }
+
+            setCsrfToken(null);
+        });
+    }, [applicationMode])
+
 
     function retryAuthentication() {
         setAuthenticationRefreshNumber(refreshNumber => refreshNumber + 1);
     }
 
     return (
-        <AuthContext.Provider value={{authenticated, setAuthenticated, retryAuthentication}}>
+        <AuthContext.Provider value={{authenticated, setAuthenticated, applicationMode, retryAuthentication}}>
             {children}
         </AuthContext.Provider>
     )
