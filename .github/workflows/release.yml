@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - run: docker info
+
+      - run: mvn -B clean test
+
+  desktop:
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - working-directory: desktop
+        run: npm version $env:GITHUB_REF_NAME.Substring(1) --no-git-tag-version --allow-same-version
+
+      - run: ./desktop/build-release.ps1 -SkipTests
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          files: |
+            desktop/out/make/**/*.exe
+            desktop/out/make/**/*.msi
+            desktop/out/make/**/*.zip
+
+  server:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/workflow-engine
+          docker build \
+            --build-arg APP_VERSION="${GITHUB_REF_NAME#v}" \
+            -t "$IMAGE:$GITHUB_REF_NAME" \
+            -t "$IMAGE:latest" .
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:latest"
