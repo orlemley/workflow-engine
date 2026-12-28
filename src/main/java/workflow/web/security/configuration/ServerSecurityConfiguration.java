@@ -17,7 +17,7 @@ public class ServerSecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, OidcLoginSuccessResponder oidcLoginSuccessResponder) throws Exception {
         httpSecurity.authorizeHttpRequests(requests -> requests
-                .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**")
+                .requestMatchers("/", "/index.html", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/api/application-mode")
                     .permitAll()
                 .requestMatchers("/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
                     .authenticated()

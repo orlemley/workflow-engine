@@ -7,8 +7,20 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: "http://localhost:8080",
-        changeOrigin: true,
+        changeOrigin: false
       },
+      "/oauth2": {
+        target: "http://localhost:8080",
+        changeOrigin: false
+      },
+      "/login": {
+        target: "http://localhost:8080",
+        changeOrigin: false
+      },
+      "/logout": {
+        target: "http://localhost:8080",
+        changeOrigin: false
+      }
     },
   },
 });

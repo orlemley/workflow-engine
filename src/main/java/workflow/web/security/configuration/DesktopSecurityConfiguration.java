@@ -17,20 +17,19 @@ import workflow.web.security.OidcLoginSuccessResponder;
 public class DesktopSecurityConfiguration {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, @Value("${workflow.desktop.token}") String desktopToken) throws Exception {
-        httpSecurity.authorizeHttpRequests(requests -> {
+        if (desktopToken.isBlank()) {
+            throw new IllegalStateException("Missing desktop token");
+        }
 
-            if (desktopToken.isBlank()) {
-                throw new IllegalStateException("Missing desktop token");
-            }
-
-            requests
+        httpSecurity.authorizeHttpRequests(requests -> requests
                     .requestMatchers(request -> !(desktopToken.equals(request.getHeader("X-Workflow-Desktop-Token"))))
                     .denyAll()
-                    .requestMatchers("/", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/actuator/health/readiness", "/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
+                    .requestMatchers("/", "/index.html", "/workflows/new", "/oauth/**", "/login/**", "/error", "/assets/**", "/actuator/health/readiness", "/api/**", "/workflows/**", "/compiled-workflows/**", "/workflow-runs/**")
                     .permitAll()
                     .anyRequest()
-                    .denyAll();
-        });
+                    .denyAll()
+        )
+        .csrf(csrf -> csrf.disable());
 
         return httpSecurity.build();
     }
