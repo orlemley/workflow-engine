@@ -1,0 +1,102 @@
+.permissions-user-search-results {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.user-search-result {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    width: 100%;
+    padding: 12px;
+
+    border: none;
+    background: transparent;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.user-search-result:hover {
+    background-color: #f3f4f6;
+}
+
+.permissions-user-search-results li:not(:last-child) {
+    border-bottom: 1px solid #eeeeee;
+}
+
+.permissions-select-user-icon {
+    margin-left: auto;
+    color: #737373;
+}
+
+.permissions-selected-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    padding: 12px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+}
+
+.permissions-deselect-user-button {
+    margin-left: auto;
+    background: transparent;
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+    color: #737373;
+}
+
+.permissions-role-assignments {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    border: none;
+    padding: 0;
+    margin: 16px 0;
+}
+
+.permissions-role-assignments legend {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 12px;
+}
+
+.permissions-role-assignment {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    padding: 10px 12px;
+    border: 1px solid #e5e7eb;
+    border-radius: 6px;
+
+    cursor: pointer;
+}
+
+.permissions-role-assignment:has(input:checked) {
+    background-color: #eff6ff;
+    border-color: #93c5fd;
+}
+
+.permissions-role-assignment input {
+    width: 16px;
+    height: 16px;
+    accent-color: #2563eb;
+}
+
+.permissions-role-assignments:disabled {
+    opacity: 0.5;
+}
