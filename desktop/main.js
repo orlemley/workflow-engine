@@ -1,3 +1,7 @@
+if (require("electron-squirrel-startup")) {
+    return;
+}
+
 const {app, BrowserWindow, dialog, safeStorage} = require("electron");
 const {spawn} = require("child_process");
 const path = require("path");
@@ -338,6 +342,9 @@ function startBackend(databasePort, backendPort, databasePassword, backendToken)
         }
     );
 
+    backendProcess.stdout.resume();
+    backendProcess.stderr.resume();
+
     backendProcess.on("exit", code => {
         console.log(`Spring Boot exited with code ${code}`);
 
@@ -430,6 +437,8 @@ function createWindow(backendPort, backendToken) {
     const win = new BrowserWindow({
         width: 1400,
         height: 900,
+        minWidth: 1100,
+        minHeight: 650,
         webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,

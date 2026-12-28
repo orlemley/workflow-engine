@@ -8,3 +8,11 @@ out/
 native-job/
 node_modules/
 resources/
+
+/desktop/resources/java/
+/desktop/resources/postgres/
+/desktop/resources/backend/
+
+/desktop/native-job/build/
+
+/desktop/out/
