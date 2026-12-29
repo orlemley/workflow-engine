@@ -197,7 +197,7 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
             <h3>Add permission</h3>
 
             <form onSubmit={handleSubmit}>
-                {error && <p role={"alert"}>error</p>}
+                {error && <p role={"alert"}>{error}</p>}
 
                 <label>
                     Find a user
@@ -223,6 +223,7 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
 
                         <button
                             className="permissions-deselect-user-button"
+                            type="button"
                             onClick={() => {
                                 setRolesLoaded(false);
                                 setSelectedUserResponse(null);
@@ -240,6 +241,7 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
                                 <li key={userResponse.userId}>
                                     <button
                                         className="user-search-result"
+                                        type="button"
                                         onClick={() => {
                                             setRolesLoaded(false);
                                             setSelectedUserResponse(userResponse);
@@ -297,6 +299,7 @@ export function UserPermissionsAdder<T extends Role>({resourceType, resourceId, 
                 <div className="permissions-adder-actions">
                     <button
                         className="permissions-adder-action-button"
+                        type="button"
                         onClick={onClose}
                     >
                         Cancel

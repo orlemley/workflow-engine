@@ -57,7 +57,7 @@ public class SpaceController {
         return spaceService.getSpaceRoles(spaceId);
     }
 
-    @GetMapping("/{spaceId}/user-roles/{user-id}")
+    @GetMapping("/{spaceId}/user-roles/{userId}")
     public List<SpaceRole> getSpaceRolesForUser(@PathVariable String spaceId, @PathVariable UUID userId) {
         return spaceService.getSpaceRolesForUser(spaceId, userId);
     }

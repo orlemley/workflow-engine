@@ -1220,6 +1220,8 @@ function WorkflowPage() {
                     </div>
 
                     <div className="workflow-page-actions">
+                        <p>Apply configuration and condition edits before saving.</p>
+
                         <div className="workflow-page-actions-buttons">
                             {applicationMode === "server" && (
                                 <div className="workflow-permissions-button-area">
@@ -1233,8 +1235,6 @@ function WorkflowPage() {
                                     </button>
                                 </div>
                             )}
-
-                            <p>Apply configuration and condition edits before saving.</p>
 
                             <button
                                 className="workflow-action-button"

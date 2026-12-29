@@ -267,8 +267,16 @@ public class WorkflowService {
                 .toList();
     }
 
-    public List<WorkflowRole> getWorkflowRolesForUser(String spaceId, UUID userId) {
-        return workflowDefinitionRepository.getRolesForUserWorkflow(userId, spaceId);
+    public List<WorkflowRole> getWorkflowRolesForUser(String workflowId, UUID userId) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.MANAGE_PERMISSIONS))) {
+            if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
+                throw new AuthorizationDeclinedException("User does not have permission to manage permissions for this workflow");
+            } else {
+                throw new WorkflowNotFoundException(workflowId);
+            }
+        }
+
+        return workflowDefinitionRepository.getRolesForUserWorkflow(userId, workflowId);
     }
 
     private WorkflowResponse convertToWorkflowResponse(StoredWorkflowDefinition storedWorkflowDefinition) {

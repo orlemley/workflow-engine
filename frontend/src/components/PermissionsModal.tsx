@@ -191,7 +191,7 @@ export function PermissionsModal<T extends Role>({resourceType, resourceId, role
 
                     {isRefreshing && <p>Updating permissions...</p>}
 
-                    {error && <p role="alert">error</p>}
+                    {error && <p role="alert">{error}</p>}
 
                     {userRolesResponses?.length === 0 && (
                         <tr>

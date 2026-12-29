@@ -1,3 +1,5 @@
+import "../css/components/UserNameInitialsIcon.css";
+
 const iconColors = [
     { background: "#e0e7ff", color: "#3730a3" },
     { background: "#dcece3", color: "#286044" },

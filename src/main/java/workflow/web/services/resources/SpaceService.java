@@ -134,6 +134,10 @@ public class SpaceService {
                         .filter(role -> !(updateSpaceRoles.contains(role)))
                         .collect(Collectors.toSet());
 
+        if (spaceRolesToDelete.contains(SpaceRole.OWNER)) {
+            throw new AuthorizationDeclinedException("The space role Owner cannot be removed through normal user space role updates");
+        }
+
         Set<SpaceRole> spaceRolesToAdd =
                 updateSpaceRoles.stream()
                         .filter(role -> !(existingSpaceRoles.contains(role)))
@@ -161,7 +165,7 @@ public class SpaceService {
 
         UUID recipientUserId = transferOwnershipRequest.recipientUserId;
 
-        List<SpaceRole> requesterSpaceRoles = spaceRepository.getRolesForUserSpace(recipientUserId, spaceId);
+        List<SpaceRole> requesterSpaceRoles = spaceRepository.getRolesForUserSpace(currentUserId, spaceId);
 
         if (!(requesterSpaceRoles.contains(SpaceRole.OWNER))) {
             throw new IllegalStateException("User trying to transfer space ownership has TRANSFER_OWNERSHIP permission but not OWNER role");

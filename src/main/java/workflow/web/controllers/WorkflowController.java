@@ -67,7 +67,7 @@ public class WorkflowController {
         return workflowService.getWorkflowRoles(workflowId);
     }
 
-    @GetMapping("/{workflowId}/user-roles/{user-id}")
+    @GetMapping("/{workflowId}/user-roles/{userId}")
     public List<WorkflowRole> getWorkflowRolesForUser(@PathVariable String workflowId, @PathVariable UUID userId) {
         return workflowService.getWorkflowRolesForUser(workflowId, userId);
     }

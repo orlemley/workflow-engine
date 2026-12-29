@@ -19,6 +19,8 @@ Workflows are built as directed graphs of tasks. Tasks can consume outputs from 
 - **Visual workflow editor and run viewer** — create dependency graphs interactively, configure task inputs and conditions, inspect inferred dependencies, compile workflows, and visualize the state of tasks during execution.
 - **REST API for workflow management and execution** — the Spring backend exposes endpoints used by the frontend to create and compile workflow definitions, start and inspect workflow runs, and control execution.
 - **Extensible task types** — task types define their own schemas, compilation behavior, input/output mapping, execution logic, and failure classification through a registry-based system.
+- **Authentication and permissions** — server users sign in through an OIDC provider. Roles control access to workflow definitions, execution, runs, and permission management.
+- **Concurrent editing and draft recovery** — version checks prevent conflicting saves from overwriting another user's changes, and drafts from unfinished saves can be restored or downloaded.
 
 ## Workflow Editor
 
@@ -38,6 +40,8 @@ The editor supports:
 - compiling a saved workflow
 
 Output references also create dependencies where necessary. This allows data flow between tasks to be represented as part of the workflow graph rather than handled manually during execution.
+
+Workflow saves check the version loaded by the editor. If another user has saved a newer version, the conflicting save is rejected. Draft recovery is kept separately for each user and workflow in the browser session. A draft can be restored when its version matches, or downloaded as JSON before discarding it and loading the latest workflow. The downloaded draft is a recovery copy, not an import file for the engine's JSON loader.
 
 ![Alt text](images/task-settings-config.png) ![Alt text](images/task-settings-retry-policy.png) ![Alt text](images/task-settings-condition.png)
 
@@ -175,6 +179,8 @@ The default task registry currently includes:
 | `json.extract` | Extract data from JSON |
 | `print.message` | Print a message |
 
+The file tasks are currently only available on desktop mode.
+
 Each task type is registered with its own input and output schemas, input compiler, runtime executor, mappers, and failure classification behavior.
 
 The task registry is designed so additional task types can be added without changing the core workflow scheduler.
@@ -247,6 +253,17 @@ The scheduler derives the next valid transitions from persistent state, while th
 
 The core engine is implemented separately from the web layer. Execution state is accessed through an `ExecutionStateManager` abstraction, with both database-backed and in-memory implementations in the codebase.
 
+## Authentication and Permissions
+
+Server users sign in through an OIDC provider, which can connect the application to an organization's existing SSO system. A user account and default space are created on first login. New workflows use the user's default space unless another space is selected through the API.
+
+Workflow permissions can be granted directly or inherited from a space. Space owners and administrators have access to workflows in that space. Users with permission to manage a workflow's permissions can assign roles through the editor:
+
+- **Viewer** — read the workflow definition.
+- **Operator** — read the workflow, view runs, execute it, and cancel runs.
+- **Editor** — read, edit, and compile the workflow.
+- **Admin** — manage the workflow, its runs, and user roles.
+
 ## Frontend
 
 The frontend is built with React and TypeScript.
@@ -303,6 +320,12 @@ Database schema changes are managed through versioned migrations.
 
 - Electron
 
+## Application Modes
+
+The Electron desktop application runs locally with a single user and bundled Java and PostgreSQL components. It provides local file access and does not require an OIDC provider.
+
+Server mode provides a multi-user web application with OIDC authentication and a configured PostgreSQL database. Workflow access is controlled through permissions, and local file tasks are disabled in this mode.
+
 ## Running the Application
 
 ### Desktop Release
@@ -339,10 +362,10 @@ jdbc:postgresql://localhost:5433/workflow_engine
 
 ### Start the backend
 
-From the backend project directory:
+From the repository root, using the local configuration file above:
 
 ```bash
-mvn spring-boot:run
+mvn spring-boot:run "-Dspring-boot.run.profiles=server,dev"
 ```
 
 The backend runs at:
@@ -364,6 +387,18 @@ Then open:
 
 ```text
 http://localhost:5173
+```
+
+### Server
+
+Server mode runs as a Docker container and requires a PostgreSQL database and an OIDC provider. The deployment files are in [server/workflow-engine-server](server/workflow-engine-server). Copy `application.properties.example` to `application.properties` beside `compose.yaml` and replace the database and OIDC placeholders with your settings. Docker mounts this file into the container when the application starts.
+
+Create the database before starting the application. Configure an HTTPS reverse proxy or load balancer for the application's hostname and register `https://YOUR_HOSTNAME/login/oauth2/code/sso` as a callback URL with the OIDC provider. Keep the configuration file private because it contains credentials.
+
+From the directory containing `compose.yaml`, start the application with:
+
+```bash
+docker compose up -d
 ```
 
 ## Example Workflow
