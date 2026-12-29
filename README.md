@@ -424,4 +424,5 @@ Current areas for further development include:
 - Multiserver engine stability
 - Major UI improvements
 - Improvements in multi-user related things like potential edit locks on resources
+- HTTP task security improvements/HTTP task policies
 - Fine-tuning of run cancellation, scheduling, and task inputs
