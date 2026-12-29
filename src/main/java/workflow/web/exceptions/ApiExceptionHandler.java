@@ -37,6 +37,15 @@ public class ApiExceptionHandler {
                 .body(apiErrorResponse);
     }
 
+    @ExceptionHandler(WorkflowArchivedException.class)
+    public ResponseEntity<ApiErrorResponse> handleWorkflowArchivedException(WorkflowArchivedException exception) {
+        ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_ARCHIVED", exception.getMessage());
+
+        return ResponseEntity
+                .status(HttpStatus.GONE)
+                .body(apiErrorResponse);
+    }
+
     @ExceptionHandler(CouldNotCompileException.class)
     public ResponseEntity<ApiErrorResponse> handleCouldNotCompileException(CouldNotCompileException exception) {
         ApiErrorResponse apiErrorResponse = new ApiErrorResponse("WORKFLOW_COMPILATION_FAILED", exception.getMessage());

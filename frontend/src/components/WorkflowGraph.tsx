@@ -26,11 +26,12 @@ type WorkflowGraphProps = {
     onSelectTask: (taskId: string | null) => void;
     onNodesDelete: (nodes: WorkflowTaskNode[]) => void;
     onBeforeDelete: OnBeforeDelete<WorkflowTaskNode, Edge>;
+    readOnly: boolean;
 };
 
 const nodeTypes = {workflowTask: WorkflowTaskNodeView};
 
-function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, onAddTask, onSelectTask, onNodesDelete, onBeforeDelete}: WorkflowGraphProps) {
+function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, onAddTask, onSelectTask, onNodesDelete, onBeforeDelete, readOnly}: WorkflowGraphProps) {
     const { screenToFlowPosition } = useReactFlow();
 
     function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
@@ -40,6 +41,10 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
 
     function handleDrop(event: React.DragEvent<HTMLDivElement>) {
         event.preventDefault();
+
+        if (readOnly) {
+            return;
+        }
 
         const rawTaskType = event.dataTransfer.getData("application/workflow-task");
 
@@ -69,12 +74,15 @@ function WorkflowGraph({nodes, edges, onNodesChange, onEdgesChange, onConnect, o
                 onPaneClick={() => onSelectTask(null)}
                 onNodesDelete={onNodesDelete}
                 onBeforeDelete={onBeforeDelete}
-                deleteKeyCode={["Backspace", "Delete"]}
+                nodesDraggable={!(readOnly)}
+                nodesConnectable={!(readOnly)}
+                edgesReconnectable={!(readOnly)}
+                deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
                 connectionLineType={ConnectionLineType.Straight}
                 fitView
             >
                 <Background />
-                <Controls />
+                <Controls showInteractive={!(readOnly)} />
             </ReactFlow>
         </div>
     );

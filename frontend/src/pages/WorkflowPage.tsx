@@ -157,6 +157,9 @@ function WorkflowPage() {
 
     const [workflowName, setWorkflowName] = useState("");
 
+    const [archiveTime, setArchiveTime] = useState<string | null>(null);
+    const isArchived = archiveTime !== null;
+
     const [taskTypeResponses, setTaskTypeResponses] = useState<TaskTypeResponse[]>([]);
     const taskTypes = taskTypeResponses.map((taskTypeResponse) => taskTypeResponse.taskType);
 
@@ -196,15 +199,18 @@ function WorkflowPage() {
 
     const [taskSettingsCollapsed, setTaskSettingsCollapsed] = useState(false);
 
-    const savedCreationPath = useRef<string | null>(null);
+    const allowedNavigationPath = useRef<string | null>(null);
 
     const blocker = useBlocker(({nextLocation}) => {
-        if (nextLocation.pathname === savedCreationPath.current) {
+        if (nextLocation.pathname === allowedNavigationPath.current) {
             return false;
         }
 
-        return needsLeaveWarning || saving;
+        return needsLeaveWarning || saving || archiving;
     });
+
+    const [archiving, setArchiving] = useState(false);
+    const [archiveError, setArchiveError] = useState<string | null>(null);
 
     const [saving, setSaving] = useState(false);
     const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -243,7 +249,7 @@ function WorkflowPage() {
     // Adds event listener if it's not safe to leave
     // Cleanup removes it at every update and then doesn't set another one if it's not needed
     useEffect(() => {
-        if (!needsLeaveWarning && !saving) {
+        if (!needsLeaveWarning && !saving && !archiving) {
             return;
         }
 
@@ -255,7 +261,7 @@ function WorkflowPage() {
         window.addEventListener("beforeunload", handleBeforeUnload);
 
         return () => (window.removeEventListener("beforeunload", handleBeforeUnload));
-    }, [needsLeaveWarning, saving]);
+    }, [needsLeaveWarning, saving, archiving]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -375,6 +381,7 @@ function WorkflowPage() {
 
                 setWorkflowName(workflow.name);
                 setWorkflowVersion(workflow.version);
+                setArchiveTime(workflow.archiveTime);
                 setSaveMessage(null);
                 setSaveError(null);
                 setNodes(loadedNodes);
@@ -397,7 +404,7 @@ function WorkflowPage() {
     }, [workflowId, currentUserId, authenticated, workflowRefreshNumber, setNodes, setEdges]);
 
     function handleRestoreDraft() {
-        if (!(pendingRecovery) || draftConflict) {
+        if (!(pendingRecovery) || draftConflict || draftError || isArchived) {
             return;
         }
 
@@ -463,7 +470,7 @@ function WorkflowPage() {
     }, [hasUnsavedChanges, hasUnappliedChanges]);
 
     function handleConnect(connection: Connection) {
-        if (saving) {
+        if (saving || archiving || isArchived) {
             return;
         }
 
@@ -477,7 +484,7 @@ function WorkflowPage() {
     }
 
     function handleAddTask(taskType: TaskTypeDto, position: XYPosition) {
-        if (saving) {
+        if (saving || archiving || isArchived) {
             return;
         }
 
@@ -552,7 +559,7 @@ function WorkflowPage() {
     }
 
     function handleApplyTaskId() {
-        if (!(selectedTaskId)) {
+        if (saving || archiving || isArchived || !(selectedTaskId)) {
             return;
         }
 
@@ -660,6 +667,10 @@ function WorkflowPage() {
 
     // This looks strange but I looked it up and React Flow nodes are supposed to be in an array and not a map, so I have to go through every node
     function handleAllowSkippedChange(allowSkipped: boolean) {
+        if (saving || archiving || isArchived) {
+            return;
+        }
+
         setNodes((currentNodes) => currentNodes.map(
             (node) => {
                 if (node.id !== selectedTaskId) {
@@ -681,6 +692,10 @@ function WorkflowPage() {
     }
 
     function handleRetryPolicyChange(changes: Partial<RetryPolicyDto>) {
+        if (saving || archiving || isArchived) {
+            return;
+        }
+
         setNodes((currentNodes) => currentNodes.map(
             (node) => {
                 if (node.id !== selectedTaskId) {
@@ -752,7 +767,7 @@ function WorkflowPage() {
     }
 
     function handleApplyConfig() {
-        if (!(selectedTaskId)) {
+        if (saving || archiving || isArchived || !(selectedTaskId)) {
             return;
         }
 
@@ -819,7 +834,7 @@ function WorkflowPage() {
     }
 
     function handleDeleteSelectedTask() {
-        if (!(selectedTaskId)) {
+        if (saving || archiving || isArchived || !(selectedTaskId)) {
             return;
         }
 
@@ -860,7 +875,7 @@ function WorkflowPage() {
     }
 
     async function handleBeforeDelete({nodes: nodesToDelete}: { nodes: WorkflowTaskNode[]; edges: Edge[]; }): Promise<boolean> {
-        if (saving) {
+        if (saving || archiving || isArchived) {
             return false;
         }
 
@@ -877,10 +892,26 @@ function WorkflowPage() {
         return true;
     }
 
+    async function refreshArchiveTime() {
+        if (!(workflowId)) {
+            return;
+        }
+
+        const response = await apiFetch(`/api/workflows/${workflowId}`);
+
+        if (!(response.ok)) {
+            throw new Error("Could not refresh the workflow's archive state.");
+        }
+
+        const workflow: WorkflowResponse = await response.json();
+
+        setArchiveTime(workflow.archiveTime);
+    }
+
     async function handleSaveWorkflow() {
         // Return if compiling here because the one place we don't want something to be able to be saved
         // is when it might introduce a race between compiling and saving or cause partial state to compile
-        if (saving || compiling || pendingRecovery || draftError || !(currentUserId) || authenticated !== "authenticated") {
+        if (saving || archiving || compiling || pendingRecovery || draftError || isArchived || !(currentUserId) || authenticated !== "authenticated") {
             return;
         }
 
@@ -992,6 +1023,17 @@ function WorkflowPage() {
                     setPendingRecovery(pendingWorkflowSave);
                     setDraftConflict(true);
                     throw new Error("This workflow has changed since you loaded it. Download your draft or discard it and load the latest workflow.");
+                } else if (apiError?.code === "WORKFLOW_ARCHIVED") {
+                    setPendingRecovery(pendingWorkflowSave);
+
+                    try {
+                        await refreshArchiveTime();
+                    } catch (error) {
+                        setDraftError("This workflow is archived, but its current state could not be loaded. Download or discard your draft.");
+                        throw error;
+                    }
+
+                    throw new Error("This workflow has been archived. Download your draft or discard it.");
                 } else if (apiError?.code === "VALIDATION_FAILED") {
                     throw new Error("Some of the workflow information is invalid.");
                 } else {
@@ -1012,7 +1054,7 @@ function WorkflowPage() {
             if (isNewWorkflow) {
                 const path = `/workflows/${encodeURIComponent(savedWorkflow.id)}`;
 
-                savedCreationPath.current = path;
+                allowedNavigationPath.current = path;
                 navigate(path, {replace: true});
             } else {
                 setWorkflowVersion(savedWorkflow.version);
@@ -1031,6 +1073,7 @@ function WorkflowPage() {
             || loadedWorkflowId !== workflowId
             || saving
             || compiling
+            || isArchived
             || workflowVersion === null
         ) {
             return;
@@ -1064,13 +1107,13 @@ function WorkflowPage() {
             );
 
             if (!(response.ok)) {
-                if (response.status === 401) {
-                    
-                }
                 const apiError = await getApiErrorResponse(response);
 
                 if (apiError?.code === "WORKFLOW_VERSION_CONFLICT") {
                     throw new Error("This workflow has changed since you loaded it. Reload it before compiling.");
+                } else if (apiError?.code === "WORKFLOW_ARCHIVED") {
+                    await refreshArchiveTime();
+                    throw new Error("This workflow has been archived and cannot be compiled.");
                 } else if (apiError?.code === "WORKFLOW_COMPILATION_FAILED") {
                     throw new Error("The workflow could not be compiled. Check the task configuration and dependencies.");
                 } else {
@@ -1085,6 +1128,55 @@ function WorkflowPage() {
             setCompileError(error instanceof Error ? error.message : "Could not compile workflow.");
         } finally {
             setCompiling(false);
+        }
+    }
+
+    async function handleArchiveWorkflow() {
+        if (!(workflowId) || loadedWorkflowId !== workflowId || saving || archiving || compiling || isArchived || blocker.state === "blocked") {
+            return;
+        }
+
+        const confirmationMessage = "Archive this workflow? It will disappear from the workflow list and cannot be edited or started. Existing runs and history will remain available."
+            + (needsLeaveWarning ? " Your unsaved changes will be discarded." : "");
+
+        if (!(window.confirm(confirmationMessage))) {
+            return;
+        }
+
+        setArchiving(true);
+        setArchiveError(null);
+
+        try {
+            const response = await apiFetch(
+                `/api/workflows/${encodeURIComponent(workflowId)}`,
+                {method: "DELETE"}
+            );
+
+            if (!(response.ok)) {
+                const apiError = await getApiErrorResponse(response);
+                throw new Error(apiError?.message ?? `Could not archive workflow (${response.status}).`);
+            }
+
+            const archived: boolean = await response.json();
+
+            if (!(archived)) {
+                throw new Error("The workflow was not archived. It may already have been archived.");
+            }
+
+            try {
+                if (draftStorageKey !== null) {
+                    sessionStorage.removeItem(draftStorageKey);
+                }
+            } catch {
+                // A browser storage failure should not prevent leaving after archiving.
+            }
+
+            allowedNavigationPath.current = "/workflows";
+            navigate("/workflows", {replace: true});
+        } catch (error) {
+            setArchiveError(error instanceof Error ? error.message : "Could not archive workflow.");
+        } finally {
+            setArchiving(false);
         }
     }
 
@@ -1162,14 +1254,15 @@ function WorkflowPage() {
                 )}
 
                 <p>
-                    {draftConflict ? "This draft is based on an older workflow version. It cannot overwrite the latest workflow."
+                    {isArchived ? "This workflow has been archived. Its draft cannot be restored. You can download it or discard it to continue."
+                        : draftConflict ? "This draft is based on an older workflow version. It cannot overwrite the latest workflow."
                         : pendingRecovery ? "A draft from an unfinished save is available. Restore it or discard it to continue."
                             : "The saved workflow draft could not be read."}
                 </p>
 
                 {draftError ? <p role="alert">{draftError}</p> : null}
 
-                {pendingRecovery && !(draftConflict) && !(draftError) && (
+                {pendingRecovery && !(draftConflict) && !(draftError) && !(isArchived) && (
                     <button className="workflow-action-button" type="button" onClick={handleRestoreDraft}>
                         Restore draft
                     </button>
@@ -1191,14 +1284,15 @@ function WorkflowPage() {
             {blocker.state === "blocked" && (
                 <div role="alertdialog" aria-labelledby="leave-warning">
                     <p id="leave-warning">
-                        {saving ? "A save is in progress. Please stay until it finishes." : "You have unfinished changes. Leave and discard them?"}
+                        {archiving ? "Archiving is in progress. Please stay until it finishes."
+                            : saving ? "A save is in progress. Please stay until it finishes." : "You have unfinished changes. Leave and discard them?"}
                     </p>
 
                     <button type="button" onClick={() => blocker.reset()}>
                         Stay
                     </button>
 
-                    {!(saving) && (
+                    {!(saving || archiving) && (
                         <button type="button" onClick={() => blocker.proceed()}>
                             Leave without saving
                         </button>
@@ -1208,10 +1302,12 @@ function WorkflowPage() {
 
             <div className="workflow-page-main">
                 <div className="workflow-page-header">
+                    {isArchived && <p>This workflow has been archived.</p>}
                     <div className="workflow-name-input-container">
                         <input
                             className="workflow-name-input"
                             type="text"
+                            disabled={isArchived || archiving}
                             value={workflowName}
                             maxLength={200}
                             onChange={(event) => setWorkflowName(event.target.value)}
@@ -1223,13 +1319,22 @@ function WorkflowPage() {
                         <p>Apply configuration and condition edits before saving.</p>
 
                         <div className="workflow-page-actions-buttons">
+                            <button
+                                className="workflow-action-button"
+                                type="button"
+                                onClick={handleArchiveWorkflow}
+                                disabled={isNewWorkflow || !editorReady || saving || archiving || compiling || isArchived}
+                            >
+                                {archiving ? "Archiving..." : "Archive Workflow"}
+                            </button>
+
                             {applicationMode === "server" && (
                                 <div className="workflow-permissions-button-area">
                                     <button
                                         className="workflow-action-button manage-permissions-button"
                                         type="button"
                                         onClick={() => setPermissionsModalOpen(true)}
-                                        disabled={isNewWorkflow || loadedWorkflowId !== workflowId || saving}
+                                        disabled={isNewWorkflow || loadedWorkflowId !== workflowId || saving || archiving}
                                     >
                                         Manage workflow permissions
                                     </button>
@@ -1240,7 +1345,7 @@ function WorkflowPage() {
                                 className="workflow-action-button"
                                 type="button"
                                 onClick={handleSaveWorkflow}
-                                disabled={saving || hasUnappliedChanges || (!(isNewWorkflow) && workflowVersion === null)}
+                                disabled={saving || archiving || hasUnappliedChanges || isArchived || (!(isNewWorkflow) && workflowVersion === null)}
                             >
                                 {saving ? "Saving..." : "Save"}
                             </button>
@@ -1255,10 +1360,11 @@ function WorkflowPage() {
                                     isNewWorkflow ||
                                     workflowVersion === null ||
                                     !editorReady ||
-                                    saving ||
+                                    saving || archiving ||
                                     compiling ||
                                     hasUnappliedChanges ||
-                                    hasUnsavedChanges
+                                    hasUnsavedChanges ||
+                                    isArchived
                                 }
                             >
                                 {compiling ? "Compiling..." : "Compile"}
@@ -1271,6 +1377,7 @@ function WorkflowPage() {
                                     : hasUnsavedChanges ? "Unsaved workflow changes" : "No unsaved changes"}
                             </p>
 
+                            {archiveError ? <p role="alert">{archiveError}</p> : null}
                             {saveError ? <p role="alert">{saveError}</p> : null}
                             {saveMessage ? <p role="status">{saveMessage}</p> : null}
 
@@ -1309,14 +1416,14 @@ function WorkflowPage() {
                             </button>
                         </div>
                     ) : (
-                        <div inert={saving}>
+                        <div inert={saving || archiving || isArchived}>
                             <TaskPalette taskTypes={taskTypes} />
                         </div>
                     )}
 
                     <div
                         className="workflow-canvas"
-                        inert={saving}
+                        inert={saving || archiving}
                     >
                         <ReactFlowProvider>
                             {/* handleNodesChange does not handle selection changes, so their effects on nodes must be handled in onSelectTask */}
@@ -1330,6 +1437,7 @@ function WorkflowPage() {
                                 onSelectTask={handleSelectTask}
                                 onNodesDelete={handleNodesDelete}
                                 onBeforeDelete={handleBeforeDelete}
+                                readOnly={isArchived}
                             />
                         </ReactFlowProvider>
                     </div>
@@ -1358,14 +1466,14 @@ function WorkflowPage() {
                                             setTaskIdText(event.target.value);
                                             setTaskIdError(null);
                                         }}
-                                        disabled={saving}
+                                        disabled={saving || archiving || isArchived}
                                     />
                                 </label>
 
                                 <button
                                     type="button"
                                     onClick={handleApplyTaskId}
-                                    disabled={saving || taskIdText === selectedTask.id}
+                                    disabled={saving || archiving || isArchived || taskIdText === selectedTask.id}
                                 >
                                     Change ID
                                 </button>
@@ -1382,14 +1490,14 @@ function WorkflowPage() {
                                         <button
                                             type="button"
                                             onClick={() => selectTask(selectedTaskId)}
-                                            inert={saving}
+                                            inert={saving || archiving || isArchived}
                                         >
                                             Discard unapplied edits
                                         </button>
                                     </div>
                                 )}
 
-                                <fieldset disabled={saving}>
+                                <fieldset disabled={saving || archiving || isArchived}>
                                     <legend>Configuration</legend>
 
                                     <p>Input fields from the task schema:</p>
@@ -1404,12 +1512,12 @@ function WorkflowPage() {
                                         )}
                                     </ul>
 
-                                    <label inert={saving}>
+                                    <label inert={saving || archiving || isArchived}>
                                         Configuration JSON
 
                                         <button
                                             type="button"
-                                            disabled={saving}
+                                            disabled={saving || archiving || isArchived}
                                             onClick={openConfigReferencePicker}
                                         >
                                             Insert output reference…
@@ -1455,7 +1563,7 @@ function WorkflowPage() {
 
                                     <p>Apply your changes before selecting another task.</p>
 
-                                    <button type="button" onClick={handleApplyConfig} inert={saving}>
+                                    <button type="button" onClick={handleApplyConfig} inert={saving || archiving || isArchived}>
                                         Apply configuration
                                     </button>
 
@@ -1465,7 +1573,7 @@ function WorkflowPage() {
                                 <fieldset>
                                     <legend>Retry Policy</legend>
 
-                                    <label inert={saving}>
+                                    <label inert={saving || archiving || isArchived}>
                                         Strategy
                                         <select
                                             value={selectedTask.retryPolicy?.strategy ?? "none"}
@@ -1477,7 +1585,7 @@ function WorkflowPage() {
                                         </select>
                                     </label>
 
-                                    <label inert={saving}>
+                                    <label inert={saving || archiving || isArchived}>
                                         Maximum attempts
                                         <input
                                             type="number"
@@ -1494,7 +1602,7 @@ function WorkflowPage() {
                                         />
                                     </label>
 
-                                    <label inert={saving}>
+                                    <label inert={saving || archiving || isArchived}>
                                         Initial delay (milliseconds)
                                         <input
                                             type="number"
@@ -1512,12 +1620,12 @@ function WorkflowPage() {
                                     </label>
                                 </fieldset>
 
-                                <fieldset disabled={saving}>
+                                <fieldset disabled={saving || archiving || isArchived}>
                                     <legend>Condition</legend>
 
                                     <p>{selectedTask.condition ? "This task has an applied condition." : "This task has no condition."}</p>
 
-                                    <label inert={saving}>
+                                    <label inert={saving || archiving || isArchived}>
                                         Left value (JSON)
                                         <input
                                             type="text"
@@ -1531,7 +1639,7 @@ function WorkflowPage() {
 
                                     <button
                                         type="button"
-                                        disabled={saving}
+                                        disabled={saving || archiving || isArchived}
                                         onClick={() => setOutputReferenceDestination("conditionLeft")}
                                     >
                                         Use output reference
@@ -1548,7 +1656,7 @@ function WorkflowPage() {
                                         />
                                     )}
 
-                                    <label inert={saving}>
+                                    <label inert={saving || archiving || isArchived}>
                                         Operator
                                         <select
                                             value={conditionOperator}
@@ -1566,7 +1674,7 @@ function WorkflowPage() {
                                         </select>
                                     </label>
 
-                                    <label inert={saving}>
+                                    <label inert={saving || archiving || isArchived}>
                                         Right value (JSON)
                                         <input
                                             type="text"
@@ -1580,7 +1688,7 @@ function WorkflowPage() {
 
                                     <button
                                         type="button"
-                                        disabled={saving}
+                                        disabled={saving || archiving || isArchived}
                                         onClick={() => setOutputReferenceDestination("conditionRight")}
                                     >
                                         Use output reference
@@ -1602,7 +1710,7 @@ function WorkflowPage() {
                                     <button
                                         type="button"
                                         onClick={handleApplyCondition}
-                                        inert={saving}
+                                        inert={saving || archiving || isArchived}
                                     >
                                         Apply condition
                                     </button>
@@ -1610,7 +1718,7 @@ function WorkflowPage() {
                                     <button
                                         type="button"
                                         onClick={handleRemoveCondition}
-                                        inert={saving}
+                                        inert={saving || archiving || isArchived}
                                     >
                                         Remove condition
                                     </button>
@@ -1618,7 +1726,7 @@ function WorkflowPage() {
                                     {conditionError ? <p role="alert">{conditionError}</p> : null}
                                 </fieldset>
 
-                                <label inert={saving}>
+                                <label inert={saving || archiving || isArchived}>
                                     <input
                                         type="checkbox"
                                         checked={selectedTask.allowSkipped}
@@ -1632,7 +1740,7 @@ function WorkflowPage() {
                                 <button
                                     type="button"
                                     onClick={handleDeleteSelectedTask}
-                                    inert={saving}
+                                    inert={saving || archiving || isArchived}
                                 >
                                     Delete task
                                 </button>

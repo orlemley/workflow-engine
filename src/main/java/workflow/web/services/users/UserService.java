@@ -62,6 +62,11 @@ public class UserService {
         String spaceId = space.getSpaceId();
 
         String baseUserTag = userName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+
+        if (baseUserTag.isBlank()) {
+            baseUserTag = UUID.randomUUID().toString();
+        }
+
         int suffix = 2;
         String userTag = baseUserTag;
 

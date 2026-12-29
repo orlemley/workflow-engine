@@ -51,7 +51,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     update_time,
                     workflow_definition,
                     workflow_layout,
-                    space_id
+                    space_id,
+                    archive_time
                 """;
 
         String workflowId = UUID.randomUUID().toString();
@@ -140,7 +141,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     update_time,
                     workflow_definition,
                     workflow_layout,
-                    space_id
+                    space_id,
+                    archive_time
                 FROM workflow_definitions
                 WHERE workflow_id = ?
                 """;
@@ -163,6 +165,43 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
         }
     }
 
+    @Override
+    public Optional<StoredWorkflowDefinition> findWorkflowDefinitionForUpdate(String workflowId) {
+        String sql = """
+                SELECT
+                    workflow_id,
+                    name,
+                    version,
+                    creation_time,
+                    update_time,
+                    workflow_definition,
+                    workflow_layout,
+                    space_id,
+                    archive_time
+                FROM workflow_definitions
+                WHERE workflow_id = ?
+                FOR UPDATE
+                """;
+
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, workflowId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                if (!(resultSet.next())) {
+                    return Optional.empty();
+                }
+
+                return Optional.of(mapWorkflowDefinition(resultSet));
+            }
+        } catch (SQLException sqlException) {
+            throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
+        }
+    }
+
     public List<StoredWorkflowDefinition> getWorkflowDefinitions() {
         String sql = """
                 SELECT
@@ -173,8 +212,10 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     update_time,
                     workflow_definition,
                     workflow_layout,
-                    space_id
+                    space_id,
+                    archive_time
                 FROM workflow_definitions
+                WHERE archive_time IS NULL
                 """;
 
         try (
@@ -208,7 +249,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     wd.update_time,
                     wd.workflow_definition,
                     wd.workflow_layout,
-                    wd.space_id
+                    wd.space_id,
+                    wd.archive_time
                 FROM workflow_definitions wd
                 WHERE EXISTS (
                     SELECT 1
@@ -217,6 +259,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                         AND ewp.user_id = ?
                         AND ewp.workflow_permission = ?
                 )
+                    AND wd.archive_time IS NULL
                 """;
 
         try (
@@ -251,6 +294,7 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     workflow_layout = ?::jsonb
                 WHERE workflow_id = ?
                     AND version = ?
+                    AND archive_time IS NULL
                 RETURNING
                     workflow_id,
                     name,
@@ -259,11 +303,12 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                     update_time,
                     workflow_definition,
                     workflow_layout,
-                    space_id
+                    space_id,
+                    archive_time
                 """;
 
         String failureReasonSql = """
-                SELECT 1
+                SELECT archive_time
                 FROM workflow_definitions
                 WHERE workflow_id = ?
                 """;
@@ -302,10 +347,12 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                         try (ResultSet failureReasonResultSet = failureReasonStatement.executeQuery()) {
                             UpdateStatus updateStatus;
 
-                            if (failureReasonResultSet.next()) {
-                                updateStatus = UpdateStatus.VERSION_CONFLICT;
-                            } else {
+                            if (!(failureReasonResultSet.next())) {
                                 updateStatus = UpdateStatus.NOT_FOUND;
+                            } else if (failureReasonResultSet.getObject("archive_time", OffsetDateTime.class) != null) {
+                                updateStatus = UpdateStatus.ARCHIVED;
+                            } else {
+                                updateStatus = UpdateStatus.VERSION_CONFLICT;
                             }
 
                             return new WorkflowUpdateResult(null, updateStatus);
@@ -322,14 +369,15 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
 
     public boolean deleteWorkflowDefinition(String workflowId) {
         String sql = """
-                DELETE FROM workflow_definitions
+                UPDATE workflow_definitions
+                SET archive_time = NOW()
                 WHERE workflow_id = ?
+                    AND archive_time IS NULL
                 """;
 
-        try (
-                Connection connection = dataSource.getConnection();
-                PreparedStatement statement = connection.prepareStatement(sql)
-        ) {
+        Connection connection = DataSourceUtils.getConnection(dataSource);
+
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, workflowId);
 
             int updated = statement.executeUpdate();
@@ -337,6 +385,8 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
             return updated > 0;
         } catch (SQLException sqlException) {
             throw new WorkflowDefinitionStorageException(sqlException.getMessage(), sqlException);
+        } finally {
+            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 
@@ -457,7 +507,9 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
     public List<UserWorkflowRoleIds> deleteUserWorkflowRoles(UUID userId, String workflowId, Set<WorkflowRole> workflowRoles) {
         String sql = """
                 DELETE FROM user_workflows
-                WHERE role = ANY(?)
+                WHERE user_id = ?
+                    AND workflow_id = ?
+                    AND role = ANY(?)
                 RETURNING
                     user_id,
                     workflow_id,
@@ -476,7 +528,9 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                             .toArray(String[]::new)
             );
 
-            preparedStatement.setArray(1, workflowRolesArray);
+            preparedStatement.setObject(1, userId);
+            preparedStatement.setString(2, workflowId);
+            preparedStatement.setArray(3, workflowRolesArray);
 
             try (ResultSet resultSet = preparedStatement.executeQuery()) {
                 List<UserWorkflowRoleIds> userWorkflowRoleIdsList = new ArrayList<>();
@@ -541,12 +595,15 @@ public class DatabaseWorkflowDefinitionRepository implements WorkflowDefinitionR
                 throw new WorkflowDefinitionStorageException(jsonProcessingException.getMessage(), jsonProcessingException);
             }
 
+            OffsetDateTime archiveTime = resultSet.getObject("archive_time", OffsetDateTime.class);
+
             return new StoredWorkflowDefinition(
                     resultSet.getString("workflow_id"),
                     resultSet.getString("name"),
                     resultSet.getLong("version"),
                     resultSet.getObject("creation_time", OffsetDateTime.class).toInstant(),
                     resultSet.getObject("update_time", OffsetDateTime.class).toInstant(),
+                    archiveTime == null ? null : archiveTime.toInstant(),
                     workflowDefinition,
                     workflowLayout,
                     resultSet.getString("space_id")

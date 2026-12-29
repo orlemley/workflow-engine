@@ -9,6 +9,7 @@ import workflow.web.dto.compiledworkflow.CompiledWorkflowResponse;
 import workflow.web.dto.workflow.*;
 import workflow.web.exceptions.AuthorizationDeclinedException;
 import workflow.web.exceptions.CouldNotCompileException;
+import workflow.web.exceptions.WorkflowArchivedException;
 import workflow.web.exceptions.notfound.SpaceNotFoundException;
 import workflow.web.exceptions.notfound.WorkflowNotFoundException;
 import workflow.web.exceptions.versionconflict.WorkflowVersionConflictException;
@@ -198,13 +199,16 @@ public class WorkflowService {
                 throw new WorkflowNotFoundException(workflowId);
             case VERSION_CONFLICT:
                 throw new WorkflowVersionConflictException(workflowId, saveWorkflowRequest.expectedVersion);
+            case ARCHIVED:
+                throw new WorkflowArchivedException(workflowId);
             default:
                 throw new IllegalStateException("Unrecognized update status: " + updateStatus);
         }
     }
 
+    @Transactional
     public boolean deleteWorkflow(String workflowId) {
-        if (!authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.DELETE)) {
+        if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.DELETE))) {
             if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
                 throw new AuthorizationDeclinedException("User does not have permission to delete this workflow");
             } else {
@@ -212,11 +216,15 @@ public class WorkflowService {
             }
         }
 
+        workflowDefinitionRepository.findWorkflowDefinitionForUpdate(workflowId);
+
         boolean deleted = workflowDefinitionRepository.deleteWorkflowDefinition(workflowId);
 
         return deleted;
     }
 
+    // Transactional just to hold the lock through the method
+    @Transactional
     public CompiledWorkflowResponse compileWorkflow(String workflowId, long expectedVersion) {
         if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.COMPILE))) {
             if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
@@ -226,13 +234,17 @@ public class WorkflowService {
             }
         }
 
-        Optional<StoredWorkflowDefinition> optionalStoredWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinition(workflowId);
+        Optional<StoredWorkflowDefinition> optionalStoredWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinitionForUpdate(workflowId);
 
         if (optionalStoredWorkflowDefinition.isEmpty()) {
             throw new WorkflowNotFoundException(workflowId);
         }
 
         StoredWorkflowDefinition storedWorkflowDefinition = optionalStoredWorkflowDefinition.get();
+
+        if (storedWorkflowDefinition.getArchiveTime() != null) {
+            throw new WorkflowArchivedException(workflowId);
+        }
 
         if (storedWorkflowDefinition.getVersion() != expectedVersion) {
             throw new WorkflowVersionConflictException(workflowId, expectedVersion);
@@ -286,6 +298,7 @@ public class WorkflowService {
                 storedWorkflowDefinition.getVersion(),
                 storedWorkflowDefinition.getCreationTime(),
                 storedWorkflowDefinition.getUpdateTime(),
+                storedWorkflowDefinition.getArchiveTime(),
                 storedWorkflowDefinition.getWorkflowDefinition(),
                 storedWorkflowDefinition.getWorkflowLayout(),
                 storedWorkflowDefinition.getSpaceId()
@@ -299,6 +312,7 @@ public class WorkflowService {
                 storedWorkflowDefinition.getVersion(),
                 storedWorkflowDefinition.getCreationTime(),
                 storedWorkflowDefinition.getUpdateTime(),
+                storedWorkflowDefinition.getArchiveTime(),
                 storedWorkflowDefinition.getSpaceId()
         );
     }

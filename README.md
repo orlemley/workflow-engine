@@ -420,5 +420,8 @@ This project is currently in development and I plan to add more features.
 Current areas for further development include:
 
 - More task types
-- Support for workers on remote servers/machines
+- Support for workers on servers other than the one scheduling them
+- Multiserver engine stability
+- Major UI improvements
+- Improvements in multi-user related things like potential edit locks on resources
 - Fine-tuning of run cancellation, scheduling, and task inputs

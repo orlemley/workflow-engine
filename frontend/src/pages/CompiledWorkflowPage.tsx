@@ -5,6 +5,9 @@ import WorkflowExecutionGraph from "../components/WorkflowExecutionGraph";
 import type {StartWorkflowRunRequest} from "../types/startWorkflowRunRequest";
 import type {WorkflowRunResponse} from "../types/workflowRunResponse";
 import {apiFetch} from "../lib/api/wrapper.ts";
+import type {WorkflowResponse} from "../types/workflowResponse.ts";
+import {getApiErrorResponse} from "../utils/errorHandling.ts";
+import type {ApiErrorResponse} from "../types/apiErrorResponse.ts";
 
 // Structured slightly different from WorkflowPage
 // In workflow page, a missing workflow id doesn't cause everything to immediately not render
@@ -14,6 +17,9 @@ import {apiFetch} from "../lib/api/wrapper.ts";
 function CompiledWorkflowPage() {
     const navigate = useNavigate();
     const {compiledWorkflowId} = useParams();
+
+    const [archiveTime, setArchiveTime] = useState<string | null>(null);
+    const isArchived = archiveTime !== null;
 
     const [compiledWorkflow, setCompiledWorkflow] = useState<CompiledWorkflowResponse | null>(null);
 
@@ -47,7 +53,19 @@ function CompiledWorkflowPage() {
 
                 const data: CompiledWorkflowResponse = await response.json();
 
+                const workflowResponse = await apiFetch(
+                    `/api/workflows/${data.workflowId}`,
+                    {signal: controller.signal}
+                );
+
+                if (!(workflowResponse.ok)) {
+                    throw new Error("Could not load source workflow.");
+                }
+
+                const workflow: WorkflowResponse = await workflowResponse.json();
+
                 if (!(controller.signal.aborted)) {
+                    setArchiveTime(workflow.archiveTime);
                     setCompiledWorkflow(data);
                     setLoadError(null);
                 }
@@ -63,11 +81,29 @@ function CompiledWorkflowPage() {
         return () => controller.abort();
     }, [compiledWorkflowId]);
 
+    async function refreshArchiveTime() {
+        if (!(compiledWorkflow?.workflowId)) {
+            return;
+        }
+
+        const response = await apiFetch(
+            `/api/workflows/${compiledWorkflow.workflowId}`
+        );
+
+        if (!(response.ok)) {
+            throw new Error("Could not refresh the workflow's archive state.");
+        }
+
+        const workflow: WorkflowResponse = await response.json();
+        setArchiveTime(workflow.archiveTime);
+    }
+
     async function handleRunWorkflow() {
         if (
             !(compiledWorkflow)
             || compiledWorkflow.compiledWorkflowId !== compiledWorkflowId
             || startingRun
+            || isArchived
         ) {
             return;
         }
@@ -92,6 +128,14 @@ function CompiledWorkflowPage() {
             );
 
             if (!(response.ok)) {
+                const apiErrorResponse: ApiErrorResponse | null = await getApiErrorResponse(response);
+
+                if (apiErrorResponse?.code === "WORKFLOW_ARCHIVED") {
+                    await refreshArchiveTime();
+
+                    throw new Error("Could not start workflow run because the source workflow is archived.");
+                }
+
                 throw new Error(`Could not start workflow run (${response.status}).`);
             }
 
@@ -129,6 +173,7 @@ function CompiledWorkflowPage() {
                         <Link to={`/workflows/${encodeURIComponent(compiledWorkflow.workflowId)}`}>
                             {compiledWorkflow.workflowName ?? compiledWorkflow.workflowId}
                         </Link>
+                        {isArchived && <span>{" (Archived)"}</span>}
                     </h1>
 
                     <p className="compiled-workflow-subtitle">Compiled Workflow</p>
@@ -142,7 +187,7 @@ function CompiledWorkflowPage() {
                         className="compiled-workflow-action-button"
                         type="button"
                         onClick={handleRunWorkflow}
-                        disabled={startingRun}
+                        disabled={startingRun || isArchived}
                     >
                         {startingRun ? "Starting..." : "Run"}
                     </button>

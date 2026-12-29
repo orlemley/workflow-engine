@@ -11,11 +11,12 @@ public class StoredWorkflowDefinition {
     private final long version;
     private final Instant creationTime;
     private final Instant updateTime;
+    private final Instant archiveTime;
     private final WorkflowDefinitionDto workflowDefinition;
     private final WorkflowLayoutDto workflowLayout;
     private final String spaceId;
 
-    public StoredWorkflowDefinition(String id, String name, long version, Instant creationTime, Instant updateTime, WorkflowDefinitionDto workflowDefinition, WorkflowLayoutDto workflowLayout, String spaceId) {
+    public StoredWorkflowDefinition(String id, String name, long version, Instant creationTime, Instant updateTime, Instant archiveTime, WorkflowDefinitionDto workflowDefinition, WorkflowLayoutDto workflowLayout, String spaceId) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("Workflow id cannot be null or blank");
         }
@@ -29,6 +30,7 @@ public class StoredWorkflowDefinition {
         this.version = version;
         this.creationTime = creationTime;
         this.updateTime = updateTime;
+        this.archiveTime = archiveTime;
         this.workflowDefinition = workflowDefinition;
         this.workflowLayout = workflowLayout;
         this.spaceId = spaceId;
@@ -52,6 +54,10 @@ public class StoredWorkflowDefinition {
 
     public Instant getUpdateTime() {
         return updateTime;
+    }
+
+    public Instant getArchiveTime() {
+        return archiveTime;
     }
 
     public WorkflowDefinitionDto getWorkflowDefinition() {

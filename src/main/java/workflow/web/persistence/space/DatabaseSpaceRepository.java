@@ -335,7 +335,9 @@ public class DatabaseSpaceRepository implements SpaceRepository {
     public List<UserSpaceRoleIds> deleteUserSpaceRoles(UUID userId, String spaceId, Set<SpaceRole> spaceRoles) {
         String sql = """
                 DELETE FROM user_spaces
-                WHERE role = ANY(?)
+                WHERE user_id = ?
+                    AND space_id = ?
+                    AND role = ANY(?)
                 RETURNING
                     user_id,
                     space_id,
@@ -354,7 +356,9 @@ public class DatabaseSpaceRepository implements SpaceRepository {
                             .toArray(String[]::new)
             );
 
-            preparedStatement.setArray(1, spaceRolesArray);
+            preparedStatement.setObject(1, userId);
+            preparedStatement.setString(2, spaceId);
+            preparedStatement.setArray(3, spaceRolesArray);
 
             try (ResultSet resultSet = preparedStatement.executeQuery()) {
                 List<UserSpaceRoleIds> userSpaceRoleIdsList = new ArrayList<>();

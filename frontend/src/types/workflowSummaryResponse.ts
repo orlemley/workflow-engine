@@ -4,5 +4,6 @@ export type WorkflowSummaryResponse = {
     version: number;
     creationTime: string;
     updateTime: string;
+    archiveTime: string | null;
     spaceId: string;
 };

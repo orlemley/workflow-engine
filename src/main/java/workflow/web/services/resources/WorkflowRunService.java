@@ -1,6 +1,7 @@
 package workflow.web.services.resources;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.WorkflowRunOperationResult;
 import workflow.engine.state.CompiledWorkflowSummary;
@@ -9,25 +10,27 @@ import workflow.web.dto.workflowrun.WorkflowRunResponse;
 import workflow.web.dto.workflowrun.WorkflowRunSummaryResponse;
 import workflow.web.exceptions.AuthorizationDeclinedException;
 import workflow.web.exceptions.CouldNotStartWorkflowRunException;
+import workflow.web.exceptions.WorkflowArchivedException;
 import workflow.web.exceptions.WorkflowRunMissingCompiledWorkflowException;
 import workflow.web.exceptions.notfound.CompiledWorkflowNotFoundException;
+import workflow.web.exceptions.notfound.WorkflowNotFoundException;
 import workflow.web.exceptions.notfound.WorkflowRunNotFoundException;
 import workflow.web.mappers.WorkflowRunMapper;
 import workflow.web.persistence.authorization.WorkflowPermission;
+import workflow.web.persistence.workflow.StoredWorkflowDefinition;
+import workflow.web.persistence.workflow.WorkflowDefinitionRepository;
 import workflow.web.services.users.AuthorizationService;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 @Service
 public class WorkflowRunService {
     private final WorkflowEngine workflowEngine;
     private final WorkflowRunMapper workflowRunMapper;
     private final AuthorizationService authorizationService;
+    private final WorkflowDefinitionRepository workflowDefinitionRepository;
 
-    public WorkflowRunService(WorkflowEngine workflowEngine, WorkflowRunMapper workflowRunMapper, AuthorizationService authorizationService) {
+    public WorkflowRunService(WorkflowEngine workflowEngine, WorkflowRunMapper workflowRunMapper, AuthorizationService authorizationService, WorkflowDefinitionRepository workflowDefinitionRepository) {
         if (workflowEngine == null) {
             throw new IllegalArgumentException("Workflow engine cannot be null");
         }
@@ -40,11 +43,17 @@ public class WorkflowRunService {
             throw new IllegalArgumentException("Authorization service cannot be null");
         }
 
+        if (workflowDefinitionRepository == null) {
+            throw new IllegalArgumentException("workflow definition repository cannot be null");
+        }
+
         this.workflowEngine = workflowEngine;
         this.workflowRunMapper = workflowRunMapper;
         this.authorizationService = authorizationService;
+        this.workflowDefinitionRepository = workflowDefinitionRepository;
     }
 
+    @Transactional
     public WorkflowRunResponse startWorkflowRun(String compiledWorkflowId) {
         CompiledWorkflowSummary compiledWorkflowSummary = workflowEngine.getCompiledWorkflowSummary(compiledWorkflowId);
 
@@ -54,12 +63,18 @@ public class WorkflowRunService {
 
         String workflowId = compiledWorkflowSummary.getWorkflowId();
 
+        StoredWorkflowDefinition storedWorkflowDefinition = workflowDefinitionRepository.findWorkflowDefinitionForUpdate(workflowId).orElseThrow(() -> new WorkflowNotFoundException(workflowId));
+
         if (!(authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.EXECUTE) && authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ_RUNS))) {
             if (authorizationService.currentUserHasWorkflowPermission(workflowId, WorkflowPermission.READ)) {
                 throw new AuthorizationDeclinedException("User does not have permission to start this workflow");
             } else {
                 throw new CompiledWorkflowNotFoundException(compiledWorkflowId);
             }
+        }
+
+        if (storedWorkflowDefinition.getArchiveTime() != null) {
+            throw new WorkflowArchivedException(workflowId);
         }
 
         WorkflowRunOperationResult workflowRunOperationResult;

@@ -27,6 +27,10 @@ public interface WorkflowDefinitionRepository {
             String workflowId
     );
 
+    Optional<StoredWorkflowDefinition> findWorkflowDefinitionForUpdate(
+            String workflowId
+    );
+
     List<StoredWorkflowDefinition> getWorkflowDefinitions();
 
     List<StoredWorkflowDefinition> getAuthorizedWorkflowDefinitions(

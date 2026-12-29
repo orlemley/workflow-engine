@@ -114,17 +114,21 @@ public class SpaceService {
             }
         }
 
-        List<SpaceRole> requestSpaceRoles = updateUserSpaceRolesRequest.spaceRoles;
-
-        if (requestSpaceRoles.contains(SpaceRole.OWNER)) {
-            throw new AuthorizationDeclinedException("The space role Owner cannot be assigned through normal user space role updates");
-        }
-
         UUID userId = updateUserSpaceRolesRequest.userId;
 
         userRepository.findUserByUserIdForUpdate(userId);
 
         List<SpaceRole> spaceRoles = spaceRepository.getRolesForUserSpace(userId, spaceId);
+
+        List<SpaceRole> requestSpaceRoles = updateUserSpaceRolesRequest.spaceRoles;
+
+        if (requestSpaceRoles.contains(SpaceRole.OWNER) && (!(spaceRoles.contains(SpaceRole.OWNER)))) {
+            throw new AuthorizationDeclinedException("The space role Owner cannot be assigned through normal user space role updates");
+        }
+
+        if (spaceRoles.contains(SpaceRole.OWNER) && !(requestSpaceRoles.contains(SpaceRole.OWNER))) {
+            throw new AuthorizationDeclinedException("The space role Owner cannot be removed through normal user space role updates");
+        }
 
         Set<SpaceRole> existingSpaceRoles = new HashSet<>(spaceRoles);
         Set<SpaceRole> updateSpaceRoles = new HashSet<>(updateUserSpaceRolesRequest.spaceRoles);
@@ -133,10 +137,6 @@ public class SpaceService {
                 existingSpaceRoles.stream()
                         .filter(role -> !(updateSpaceRoles.contains(role)))
                         .collect(Collectors.toSet());
-
-        if (spaceRolesToDelete.contains(SpaceRole.OWNER)) {
-            throw new AuthorizationDeclinedException("The space role Owner cannot be removed through normal user space role updates");
-        }
 
         Set<SpaceRole> spaceRolesToAdd =
                 updateSpaceRoles.stream()
