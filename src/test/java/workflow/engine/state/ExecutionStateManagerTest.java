@@ -4,10 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 import workflow.engine.execution.Retryability;
 import workflow.engine.execution.TaskFailure;
@@ -35,7 +32,7 @@ public abstract class ExecutionStateManagerTest {
 
         CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, workflow);
 
-        Optional<WorkflowRunSnapshot> optionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId());
+        Optional<WorkflowRunSnapshot> optionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId(), "scheduler-1", Duration.ofMinutes(3));
 
         assertTrue(optionalWorkflowRun.isPresent());
 
@@ -64,8 +61,8 @@ public abstract class ExecutionStateManagerTest {
 
         CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, workflow);
 
-        Optional<WorkflowRunSnapshot> firstOptionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId());
-        Optional<WorkflowRunSnapshot> secondOptionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId());
+        Optional<WorkflowRunSnapshot> firstOptionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId(), "scheduler-1", Duration.ofMinutes(3));
+        Optional<WorkflowRunSnapshot> secondOptionalWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId(), "scheduler-1", Duration.ofMinutes(3));
 
         assertTrue(firstOptionalWorkflowRun.isPresent());
         assertTrue(secondOptionalWorkflowRun.isEmpty());
@@ -805,9 +802,9 @@ public abstract class ExecutionStateManagerTest {
 
         CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, createSingleTaskWorkflow());
 
-        WorkflowRunSnapshot createdWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
-        WorkflowRunSnapshot workflowRunToStart = stateManager.tryCreateWorkflowRun("468a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
-        stateManager.tryCreateWorkflowRun("568a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId()).orElseThrow();
+        WorkflowRunSnapshot createdWorkflowRun = stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId(), "scheduler-1", Duration.ofMinutes(3)).orElseThrow();
+        WorkflowRunSnapshot workflowRunToStart = stateManager.tryCreateWorkflowRun("468a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId(), "scheduler-1", Duration.ofMinutes(3)).orElseThrow();
+        stateManager.tryCreateWorkflowRun("568a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflow.getCompiledWorkflowId(), "scheduler-1", Duration.ofMinutes(3)).orElseThrow();
 
         WorkflowRunSnapshot startedWorkflowRun = stateManager.tryStartWorkflowRun("468a79fc-23bf-4819-96af-f74590ebee7e", currentTime, workflowRunToStart.getVersion()).orElseThrow();
         stateManager.cancelWorkflow("568a79fc-23bf-4819-96af-f74590ebee7e", "Example cancellation", currentTime);
@@ -854,6 +851,158 @@ public abstract class ExecutionStateManagerTest {
         assertEquals(List.of(leaseExpirationTime), workflowWakeUpTimes);
     }
 
+    @Test
+    void createsWorkflowRunWithSchedulerLease() {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot workflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+
+        WorkflowRunSnapshot storedWorkflowRun = stateManager.getWorkflowRun(workflowRun.getWorkflowRunId());
+
+        assertEquals("scheduler-1", storedWorkflowRun.getSchedulerId());
+        assertNotNull(storedWorkflowRun.getSchedulerLeaseExpirationTime());
+        assertEquals(0, storedWorkflowRun.getSchedulerLeaseRound());
+        assertTrue(stateManager.leasesWorkflowRun(workflowRun.getWorkflowRunId(), "scheduler-1"));
+    }
+
+    @Test
+    void renewsOnlyValidActiveLeasesForScheduler() throws Exception {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot validWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+        WorkflowRunSnapshot expiredWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofMillis(1));
+        WorkflowRunSnapshot foreignWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-2", Duration.ofHours(1));
+        WorkflowRunSnapshot terminalWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+
+        stateManager.cancelWorkflow(terminalWorkflowRun.getWorkflowRunId(), "example cancellation", currentTime);
+
+        expireSchedulerLease(stateManager, expiredWorkflowRun.getWorkflowRunId());
+
+        Instant expiredLeaseExpirationTime = stateManager
+                .getWorkflowRun(expiredWorkflowRun.getWorkflowRunId())
+                .getSchedulerLeaseExpirationTime();
+
+        Set<String> renewedWorkflowRunIds = stateManager.renewWorkflowRunLeases("scheduler-1", Duration.ofHours(2));
+
+        WorkflowRunSnapshot renewedWorkflowRun = stateManager.getWorkflowRun(validWorkflowRun.getWorkflowRunId());
+
+        assertEquals(Set.of(validWorkflowRun.getWorkflowRunId()), renewedWorkflowRunIds);
+        assertTrue(renewedWorkflowRun.getSchedulerLeaseExpirationTime().isAfter(validWorkflowRun.getSchedulerLeaseExpirationTime()));
+        assertEquals(validWorkflowRun.getSchedulerLeaseRound(), renewedWorkflowRun.getSchedulerLeaseRound());
+        assertEquals(expiredLeaseExpirationTime, stateManager.getWorkflowRun(expiredWorkflowRun.getWorkflowRunId()).getSchedulerLeaseExpirationTime());
+        assertEquals(foreignWorkflowRun.getSchedulerLeaseExpirationTime(), stateManager.getWorkflowRun(foreignWorkflowRun.getWorkflowRunId()).getSchedulerLeaseExpirationTime());
+        assertEquals(terminalWorkflowRun.getSchedulerLeaseExpirationTime(), stateManager.getWorkflowRun(terminalWorkflowRun.getWorkflowRunId()).getSchedulerLeaseExpirationTime());
+    }
+
+    @Test
+    void getsOnlyValidActiveLeasesForScheduler() throws Exception {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot createdWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+        WorkflowRunSnapshot runningWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+        WorkflowRunSnapshot expiredWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofMillis(1));
+        WorkflowRunSnapshot terminalWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+
+        createLeasedWorkflowRun(stateManager, "scheduler-2", Duration.ofHours(1));
+
+        stateManager.tryStartWorkflowRun(runningWorkflowRun.getWorkflowRunId(), currentTime, runningWorkflowRun.getVersion()).orElseThrow();
+        stateManager.cancelWorkflow(terminalWorkflowRun.getWorkflowRunId(), "example cancellation", currentTime);
+
+        expireSchedulerLease(stateManager, expiredWorkflowRun.getWorkflowRunId());
+
+        List<String> leasedWorkflowRunIds = stateManager.getLeasedWorkflowRunIds("scheduler-1");
+
+        assertEquals(2, leasedWorkflowRunIds.size());
+        assertEquals(Set.of(createdWorkflowRun.getWorkflowRunId(), runningWorkflowRun.getWorkflowRunId()), Set.copyOf(leasedWorkflowRunIds));
+    }
+
+    @Test
+    void doesNotLeaseMissingForeignExpiredOrTerminalWorkflowRun() throws Exception {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot foreignWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-2", Duration.ofHours(1));
+        WorkflowRunSnapshot expiredWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofMillis(1));
+        WorkflowRunSnapshot terminalWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+
+        stateManager.cancelWorkflow(terminalWorkflowRun.getWorkflowRunId(), "example cancellation", currentTime);
+
+        expireSchedulerLease(stateManager, expiredWorkflowRun.getWorkflowRunId());
+
+        assertFalse(stateManager.leasesWorkflowRun(UUID.randomUUID().toString(), "scheduler-1"));
+        assertFalse(stateManager.leasesWorkflowRun(foreignWorkflowRun.getWorkflowRunId(), "scheduler-1"));
+        assertFalse(stateManager.leasesWorkflowRun(expiredWorkflowRun.getWorkflowRunId(), "scheduler-1"));
+        assertFalse(stateManager.leasesWorkflowRun(terminalWorkflowRun.getWorkflowRunId(), "scheduler-1"));
+    }
+
+    @Test
+    void claimsExpiredWorkflowRunAndChangesOwner() throws Exception {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot workflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofMillis(1));
+
+        expireSchedulerLease(stateManager, workflowRun.getWorkflowRunId());
+
+        List<String> claimedWorkflowRunIds = stateManager.tryClaimExpiredWorkflowRuns("scheduler-2", Duration.ofHours(1), 25);
+
+        WorkflowRunSnapshot claimedWorkflowRun = stateManager.getWorkflowRun(workflowRun.getWorkflowRunId());
+
+        assertEquals(List.of(workflowRun.getWorkflowRunId()), claimedWorkflowRunIds);
+        assertEquals("scheduler-2", claimedWorkflowRun.getSchedulerId());
+        assertEquals(workflowRun.getSchedulerLeaseRound() + 1, claimedWorkflowRun.getSchedulerLeaseRound());
+        assertTrue(stateManager.leasesWorkflowRun(workflowRun.getWorkflowRunId(), "scheduler-2"));
+        assertFalse(stateManager.leasesWorkflowRun(workflowRun.getWorkflowRunId(), "scheduler-1"));
+    }
+
+    @Test
+    void doesNotClaimValidOrTerminalWorkflowRuns() throws Exception {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot validWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofHours(1));
+        WorkflowRunSnapshot terminalWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofMillis(1));
+
+        stateManager.cancelWorkflow(terminalWorkflowRun.getWorkflowRunId(), "example cancellation", currentTime);
+
+        expireSchedulerLease(stateManager, terminalWorkflowRun.getWorkflowRunId());
+
+        List<String> claimedWorkflowRunIds = stateManager.tryClaimExpiredWorkflowRuns("scheduler-2", Duration.ofHours(1), 25);
+
+        assertTrue(claimedWorkflowRunIds.isEmpty());
+        assertEquals("scheduler-1", stateManager.getWorkflowRun(validWorkflowRun.getWorkflowRunId()).getSchedulerId());
+        assertEquals("scheduler-1", stateManager.getWorkflowRun(terminalWorkflowRun.getWorkflowRunId()).getSchedulerId());
+    }
+
+    @Test
+    void limitsExpiredWorkflowRunClaims() throws Exception {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot firstWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofMillis(1));
+        WorkflowRunSnapshot secondWorkflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", Duration.ofMillis(1));
+
+        expireSchedulerLease(stateManager, firstWorkflowRun.getWorkflowRunId());
+        expireSchedulerLease(stateManager, secondWorkflowRun.getWorkflowRunId());
+
+        List<String> firstClaimedWorkflowRunIds = stateManager.tryClaimExpiredWorkflowRuns("scheduler-2", Duration.ofHours(1), 1);
+        List<String> secondClaimedWorkflowRunIds = stateManager.tryClaimExpiredWorkflowRuns("scheduler-3", Duration.ofHours(1), 1);
+
+        assertEquals(1, firstClaimedWorkflowRunIds.size());
+        assertEquals(1, secondClaimedWorkflowRunIds.size());
+        assertNotEquals(firstClaimedWorkflowRunIds.get(0), secondClaimedWorkflowRunIds.get(0));
+        assertEquals(Set.of(firstWorkflowRun.getWorkflowRunId(), secondWorkflowRun.getWorkflowRunId()), Set.of(firstClaimedWorkflowRunIds.get(0), secondClaimedWorkflowRunIds.get(0)));
+        assertTrue(stateManager.leasesWorkflowRun(firstClaimedWorkflowRunIds.get(0), "scheduler-2"));
+        assertTrue(stateManager.leasesWorkflowRun(secondClaimedWorkflowRunIds.get(0), "scheduler-3"));
+    }
+
+    @Test
+    void rejectsInvalidSchedulerLeaseDurationsAndClaimLimit() {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        assertThrows(IllegalArgumentException.class, () -> stateManager.renewWorkflowRunLeases("scheduler-1", Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> stateManager.renewWorkflowRunLeases("scheduler-1", Duration.ofMillis(-1)));
+        assertThrows(IllegalArgumentException.class, () -> stateManager.tryClaimExpiredWorkflowRuns("scheduler-1", Duration.ZERO, 1));
+        assertThrows(IllegalArgumentException.class, () -> stateManager.tryClaimExpiredWorkflowRuns("scheduler-1", Duration.ofMillis(-1), 1));
+        assertThrows(IllegalArgumentException.class, () -> stateManager.tryClaimExpiredWorkflowRuns("scheduler-1", Duration.ofHours(1), 0));
+    }
+
     protected abstract ExecutionStateManager createStateManager(Clock clock);
 
     protected WorkflowRunSnapshot createWorkflowRun(ExecutionStateManager stateManager) {
@@ -861,7 +1010,7 @@ public abstract class ExecutionStateManagerTest {
 
         CompiledWorkflowSnapshot storedCompiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow);
 
-        return stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", storedCompiledWorkflow.getCompiledWorkflowId()).orElseThrow();
+        return stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", storedCompiledWorkflow.getCompiledWorkflowId(), "scheduler-1", Duration.ofMinutes(3)).orElseThrow();
     }
 
     protected WorkflowRunSnapshot startWorkflow(ExecutionStateManager stateManager) {
@@ -950,5 +1099,16 @@ public abstract class ExecutionStateManagerTest {
                 taskRun.getVersion(),
                 taskAttempt.getVersion()
         ).orElseThrow();
+    }
+
+    protected WorkflowRunSnapshot createLeasedWorkflowRun(ExecutionStateManager stateManager, String schedulerId, Duration leaseDuration) {
+        CompiledWorkflowSnapshot compiledWorkflow = stateManager.storeCompiledWorkflow("workflow-1", null, createSingleTaskWorkflow());
+
+        return stateManager.tryCreateWorkflowRun(UUID.randomUUID().toString(), compiledWorkflow.getCompiledWorkflowId(), schedulerId, leaseDuration).orElseThrow();
+    }
+
+    protected void expireSchedulerLease(ExecutionStateManager stateManager, String workflowRunId) throws Exception {
+        WorkflowRunSnapshot workflowRun = stateManager.getWorkflowRun(workflowRunId);
+        mutableClock.setInstant(workflowRun.getSchedulerLeaseExpirationTime());
     }
 }

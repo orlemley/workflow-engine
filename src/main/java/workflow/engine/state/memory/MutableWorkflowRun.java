@@ -9,14 +9,17 @@ class MutableWorkflowRun {
     private final String workflowRunId;
     private final String compiledWorkflowId;
     private final Instant creationTime;
+    private String schedulerId;
+    private Instant schedulerLeaseExpirationTime;
 
     private WorkflowRunStatus workflowRunStatus;
     private Instant startTime;
     private Instant completionTime;
     String cancellationReason;
+    long schedulerLeaseRound;
     long version;
 
-    MutableWorkflowRun(String workflowRunId, String compiledWorkflowId, Instant creationTime) {
+    MutableWorkflowRun(String workflowRunId, String compiledWorkflowId, Instant creationTime, String schedulerId, Instant schedulerLeaseExpirationTime) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
@@ -32,7 +35,10 @@ class MutableWorkflowRun {
         this.workflowRunId = workflowRunId;
         this.compiledWorkflowId = compiledWorkflowId;
         this.creationTime = creationTime;
+        this.schedulerId = schedulerId;
+        this.schedulerLeaseExpirationTime = schedulerLeaseExpirationTime;
         this.workflowRunStatus = WorkflowRunStatus.CREATED;
+        this.schedulerLeaseRound = 0;
         this.version = 0;
     }
 
@@ -45,6 +51,9 @@ class MutableWorkflowRun {
                 startTime,
                 completionTime,
                 cancellationReason,
+                schedulerId,
+                schedulerLeaseExpirationTime,
+                schedulerLeaseRound,
                 version
         );
     }
@@ -73,6 +82,18 @@ class MutableWorkflowRun {
         return startTime;
     }
 
+    String getSchedulerId() {
+        return schedulerId;
+    }
+
+    Instant getSchedulerLeaseExpirationTime() {
+        return schedulerLeaseExpirationTime;
+    }
+
+    long getSchedulerLeaseRound() {
+        return schedulerLeaseRound;
+    }
+
     long getVersion() {
         return version;
     }
@@ -91,6 +112,18 @@ class MutableWorkflowRun {
 
     public void setCancellationReason(String cancellationReason) {
         this.cancellationReason = cancellationReason;
+    }
+
+    public void setSchedulerId(String schedulerId) {
+        this.schedulerId = schedulerId;
+    }
+
+    public void setSchedulerLeaseExpirationTime(Instant schedulerLeaseExpirationTime) {
+        this.schedulerLeaseExpirationTime = schedulerLeaseExpirationTime;
+    }
+
+    public void incrementSchedulerLeaseRound() {
+        this.schedulerLeaseRound++;
     }
 
     public void incrementVersion() {

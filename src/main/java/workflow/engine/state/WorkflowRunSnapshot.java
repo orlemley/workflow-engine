@@ -10,9 +10,12 @@ public class WorkflowRunSnapshot {
     private final Instant startTime;
     private final Instant completionTime;
     private final String cancellationReason;
+    private final String schedulerId;
+    private final Instant schedulerLeaseExpirationTime;
+    private final long schedulerLeaseRound;
     private final long version;
 
-    public WorkflowRunSnapshot(String workflowRunId, String compiledWorkflowId, WorkflowRunStatus workflowRunStatus, Instant creationTime, Instant startTime, Instant completionTime, String cancellationReason, long version) {
+    public WorkflowRunSnapshot(String workflowRunId, String compiledWorkflowId, WorkflowRunStatus workflowRunStatus, Instant creationTime, Instant startTime, Instant completionTime, String cancellationReason, String schedulerId, Instant schedulerLeaseExpirationTime, long schedulerLeaseRound, long version) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
@@ -29,6 +32,10 @@ public class WorkflowRunSnapshot {
             throw new IllegalArgumentException("Created at time cannot be null");
         }
 
+        if (schedulerLeaseRound < 0) {
+            throw new IllegalArgumentException("Scheduler lease round cannot be less than 0");
+        }
+
         if (version < 0) {
             throw new IllegalArgumentException("Workflow run version cannot be less than 0");
         }
@@ -40,6 +47,9 @@ public class WorkflowRunSnapshot {
         this.startTime = startTime;
         this.completionTime = completionTime;
         this.cancellationReason = cancellationReason;
+        this.schedulerId = schedulerId;
+        this.schedulerLeaseExpirationTime = schedulerLeaseExpirationTime;
+        this.schedulerLeaseRound = schedulerLeaseRound;
         this.version = version;
     }
 
@@ -69,6 +79,18 @@ public class WorkflowRunSnapshot {
 
     public String getCancellationReason() {
         return cancellationReason;
+    }
+
+    public String getSchedulerId() {
+        return schedulerId;
+    }
+
+    public Instant getSchedulerLeaseExpirationTime() {
+        return schedulerLeaseExpirationTime;
+    }
+
+    public long getSchedulerLeaseRound() {
+        return schedulerLeaseRound;
     }
 
     public long getVersion() {

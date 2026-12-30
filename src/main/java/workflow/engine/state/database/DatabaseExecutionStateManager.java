@@ -384,7 +384,7 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId) {
+    public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId, String schedulerId, Duration schedulerLeaseDuration) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalArgumentException("Workflow run id cannot be null or blank");
         }
@@ -393,15 +393,33 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
         }
 
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (schedulerLeaseDuration == null) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be null");
+        }
+
+        long schedulerLeaseDurationMs = schedulerLeaseDuration.toMillis();
+
+        if (schedulerLeaseDurationMs < 1) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be less than 1 millisecond");
+        }
+
         String workflowSql = """
                 INSERT INTO workflow_runs (
                     workflow_run_id,
                     compiled_workflow_id,
                     creation_time,
                     workflow_run_status,
+                    scheduler_id,
+                    scheduler_lease_expiration_time,
+                    scheduler_lease_round,
                     version
                 )
-                VALUES (?, ?, ?, 'CREATED', 0)
+                VALUES (?, ?, ?, 'CREATED',
+                    ?, clock_timestamp() + (? * INTERVAL '1 millisecond'), 0, 0)
                 ON CONFLICT (workflow_run_id) DO NOTHING
                 RETURNING
                     workflow_run_id,
@@ -411,6 +429,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     cancellation_reason,
+                    scheduler_id,
+                    scheduler_lease_expiration_time,
+                    scheduler_lease_round,
                     version
                 """;
 
@@ -463,6 +484,8 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 workflowStatement.setObject(1, UUID.fromString(workflowRunId));
                 workflowStatement.setObject(2, UUID.fromString(compiledWorkflowId));
                 workflowStatement.setObject(3, creationTime.atOffset(ZoneOffset.UTC));
+                workflowStatement.setString(4, schedulerId);
+                workflowStatement.setLong(5, schedulerLeaseDurationMs);
 
                 try (ResultSet workflowResultSet = workflowStatement.executeQuery()){
                     if (!(workflowResultSet.next())) {
@@ -551,6 +574,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     cancellation_reason,
+                    scheduler_id,
+                    scheduler_lease_expiration_time,
+                    scheduler_lease_round,
                     version
                 FROM workflow_runs
                 WHERE workflow_run_id = ?
@@ -585,6 +611,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     cancellation_reason,
+                    scheduler_id,
+                    scheduler_lease_expiration_time,
+                    scheduler_lease_round,
                     version
                 FROM workflow_runs
                 """;
@@ -624,6 +653,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     wr.start_time,
                     wr.completion_time,
                     wr.cancellation_reason,
+                    wr.scheduler_id,
+                    wr.scheduler_lease_expiration_time,
+                    wr.scheduler_lease_round,
                     wr.version
                 FROM workflow_runs wr
                 WHERE EXISTS (
@@ -716,6 +748,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     cancellation_reason,
+                    scheduler_id,
+                    scheduler_lease_expiration_time,
+                    scheduler_lease_round,
                     version
                 """;
 
@@ -4021,6 +4056,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                     start_time,
                     completion_time,
                     cancellation_reason,
+                    scheduler_id,
+                    scheduler_lease_expiration_time,
+                    scheduler_lease_round,
                     version
                 """;
 
@@ -4200,6 +4238,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 start_time,
                 completion_time,
                 cancellation_reason,
+                scheduler_id,
+                scheduler_lease_expiration_time,
+                scheduler_lease_round,
                 version
             """;
 
@@ -4318,6 +4359,187 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
             }
         } catch (SQLException exception) {
             throw new ExecutionStateStorageException(exception.getMessage(), exception);
+        }
+    }
+
+    @Override
+    public Set<String> renewWorkflowRunLeases(String schedulerId, Duration schedulerLeaseDuration) {
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (schedulerLeaseDuration == null) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be null");
+        }
+
+        long schedulerLeaseDurationMs = schedulerLeaseDuration.toMillis();
+
+        if (schedulerLeaseDurationMs < 1) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be less than 1 millisecond");
+        }
+
+        String sql = """
+                UPDATE workflow_runs
+                SET scheduler_lease_expiration_time = clock_timestamp() + (? * INTERVAL '1 millisecond')
+                WHERE scheduler_id = ?
+                    AND scheduler_lease_expiration_time > clock_timestamp()
+                    AND workflow_run_status IN ('CREATED', 'RUNNING')
+                RETURNING
+                    workflow_run_id
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setLong(1, schedulerLeaseDurationMs);
+            statement.setString(2, schedulerId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                Set<String> renewedWorkflowRunIds = new HashSet<>();
+
+                while (resultSet.next()) {
+                    String workflowRunId = resultSet.getString("workflow_run_id");
+                    renewedWorkflowRunIds.add(workflowRunId);
+                }
+
+                return renewedWorkflowRunIds;
+            }
+        } catch (SQLException sqlException) {
+            throw new ExecutionStateStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    @Override
+    public List<String> getLeasedWorkflowRunIds(String schedulerId) {
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        String sql = """
+                SELECT workflow_run_id
+                FROM workflow_runs
+                WHERE scheduler_id = ?
+                    AND scheduler_lease_expiration_time > clock_timestamp()
+                    AND workflow_run_status IN ('CREATED', 'RUNNING')
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setString(1, schedulerId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<String> leasedWorkflowRunIds = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    String workflowRunId = resultSet.getString("workflow_run_id");
+                    leasedWorkflowRunIds.add(workflowRunId);
+                }
+
+                return leasedWorkflowRunIds;
+            }
+        } catch (SQLException sqlException) {
+            throw new ExecutionStateStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    @Override
+    public List<String> tryClaimExpiredWorkflowRuns(String schedulerId, Duration schedulerLeaseDuration, int limit) {
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (schedulerLeaseDuration == null) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be null");
+        }
+
+        long schedulerLeaseDurationMs = schedulerLeaseDuration.toMillis();
+
+        if (schedulerLeaseDurationMs < 1) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be less than 1 millisecond");
+        }
+
+        if (limit < 1) {
+            throw new IllegalArgumentException("Expired workflow runs claim limit cannot be less than 1");
+        }
+
+        String sql = """
+                WITH candidates AS (
+                    SELECT workflow_run_id
+                    FROM workflow_runs
+                    WHERE (scheduler_lease_expiration_time IS NULL OR scheduler_lease_expiration_time <= clock_timestamp())
+                        AND workflow_run_status IN ('CREATED', 'RUNNING')
+                    ORDER BY scheduler_lease_expiration_time NULLS FIRST, workflow_run_id
+                    LIMIT ?
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE workflow_runs wr
+                SET
+                    scheduler_id = ?,
+                    scheduler_lease_expiration_time = clock_timestamp() + (? * INTERVAL '1 millisecond'),
+                    scheduler_lease_round = wr.scheduler_lease_round + 1
+                FROM candidates
+                WHERE wr.workflow_run_id = candidates.workflow_run_id
+                RETURNING
+                    wr.workflow_run_id
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setInt(1, limit);
+            statement.setString(2, schedulerId);
+            statement.setLong(3, schedulerLeaseDurationMs);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                List<String> claimedWorkflowRunIds = new ArrayList<>();
+
+                while (resultSet.next()) {
+                    String workflowRunId = resultSet.getString("workflow_run_id");
+                    claimedWorkflowRunIds.add(workflowRunId);
+                }
+
+                return claimedWorkflowRunIds;
+            }
+        } catch (SQLException sqlException) {
+            throw new ExecutionStateStorageException(sqlException.getMessage(), sqlException);
+        }
+    }
+
+    @Override
+    public boolean leasesWorkflowRun(String workflowRunId, String schedulerId) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        String sql = """
+                SELECT 1
+                FROM workflow_runs
+                WHERE workflow_run_id = ?
+                    AND scheduler_id = ?
+                    AND scheduler_lease_expiration_time > clock_timestamp()
+                    AND workflow_run_status IN ('CREATED', 'RUNNING')
+                """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, UUID.fromString(workflowRunId));
+            statement.setString(2, schedulerId);
+
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next();
+            }
+        } catch (SQLException sqlException) {
+            throw new ExecutionStateStorageException(sqlException.getMessage(), sqlException);
         }
     }
 
@@ -4597,6 +4819,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 start_time,
                 completion_time,
                 cancellation_reason,
+                scheduler_id,
+                scheduler_lease_expiration_time,
+                scheduler_lease_round,
                 version
             FROM workflow_runs
             WHERE workflow_run_id = ?
@@ -4628,6 +4853,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 start_time,
                 completion_time,
                 cancellation_reason,
+                scheduler_id,
+                scheduler_lease_expiration_time,
+                scheduler_lease_round,
                 version
             FROM workflow_runs
             WHERE workflow_run_id = ?
@@ -5000,9 +5228,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     private WorkflowRunSnapshot mapWorkflowRunSnapshot(ResultSet resultSet) throws SQLException {
         OffsetDateTime startTimeOffsetDateTime = resultSet.getObject("start_time", OffsetDateTime.class);
         OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject("completion_time", OffsetDateTime.class);
+        OffsetDateTime schedulerLeaseExpirationTimeOffsetDateTime = resultSet.getObject("scheduler_lease_expiration_time", OffsetDateTime.class);
 
         Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
         Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
+        Instant schedulerLeaseExpirationTime = schedulerLeaseExpirationTimeOffsetDateTime == null ? null : schedulerLeaseExpirationTimeOffsetDateTime.toInstant();
 
         return new WorkflowRunSnapshot(
                 resultSet.getObject("workflow_run_id", UUID.class).toString(),
@@ -5012,6 +5242,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 startTime,
                 completionTime,
                 resultSet.getString("cancellation_reason"),
+                resultSet.getString("scheduler_id"),
+                schedulerLeaseExpirationTime,
+                resultSet.getLong("scheduler_lease_round"),
                 resultSet.getLong("version")
         );
     }
@@ -5019,9 +5252,11 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
     private WorkflowRunSnapshot mapWorkflowRunSnapshot(ResultSet resultSet, String prefix) throws SQLException {
         OffsetDateTime startTimeOffsetDateTime = resultSet.getObject(prefix + "start_time", OffsetDateTime.class);
         OffsetDateTime completionTimeOffsetDateTime = resultSet.getObject(prefix + "completion_time", OffsetDateTime.class);
+        OffsetDateTime schedulerLeaseExpirationTimeOffsetDateTime = resultSet.getObject(prefix + "scheduler_lease_expiration_time", OffsetDateTime.class);
 
         Instant startTime = startTimeOffsetDateTime == null ? null : startTimeOffsetDateTime.toInstant();
         Instant completionTime = completionTimeOffsetDateTime == null ? null : completionTimeOffsetDateTime.toInstant();
+        Instant schedulerLeaseExpirationTime = schedulerLeaseExpirationTimeOffsetDateTime == null ? null : schedulerLeaseExpirationTimeOffsetDateTime.toInstant();
 
         return new WorkflowRunSnapshot(
                 resultSet.getObject(prefix + "workflow_run_id", UUID.class).toString(),
@@ -5031,6 +5266,9 @@ public class DatabaseExecutionStateManager implements ExecutionStateManager {
                 startTime,
                 completionTime,
                 resultSet.getString(prefix + "cancellation_reason"),
+                resultSet.getString(prefix + "scheduler_id"),
+                schedulerLeaseExpirationTime,
+                resultSet.getLong(prefix + "scheduler_lease_round"),
                 resultSet.getLong(prefix + "version")
         );
     }

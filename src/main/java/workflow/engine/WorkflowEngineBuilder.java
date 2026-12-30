@@ -61,6 +61,8 @@ public class WorkflowEngineBuilder {
         ExecutorService taskDispatcherExecutor = Executors.newFixedThreadPool(maxWorkers);
         TaskDispatcher taskDispatcher = new TaskDispatcher(taskDispatcherExecutor, taskWorker, maxWorkers);
 
+        Duration schedulerLeaseDuration = Duration.ofMinutes(3);
+
         TaskScheduler taskScheduler = new TaskScheduler(clock, schedulerId, attemptLeasePolicy, successorProcessingLeasePolicy, new ConditionEvaluator(), taskInputResolver, stateManager, workflowWakeUpService, taskDispatcher);
 
         ExecutorService advanceDispatcherExecutor = Executors.newFixedThreadPool(4);
@@ -69,9 +71,13 @@ public class WorkflowEngineBuilder {
         workflowWakeUpService.setWorkflowAdvanceDispatcher(workflowAdvanceDispatcher);
         taskDispatcher.setWorkflowAdvanceDispatcher(workflowAdvanceDispatcher);
 
-        WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutor);
+        ScheduledExecutorService reconciliationExecutorService = Executors.newSingleThreadScheduledExecutor();
 
-        return new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, workflowWakeUpService, closeables, clock);
+        WorkflowReconciliationService workflowReconciliationService = new WorkflowReconciliationService(schedulerId, schedulerLeaseDuration, stateManager, workflowAdvanceDispatcher, workflowWakeUpService, reconciliationExecutorService);
+
+        WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutor, workflowReconciliationService);
+
+        return new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, workflowWakeUpService, workflowReconciliationService, closeables, clock, schedulerId, schedulerLeaseDuration);
     }
 
     public WorkflowEngineBuilder withExecutionStateManager(ExecutionStateManager stateManager) {

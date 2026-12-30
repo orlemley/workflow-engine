@@ -1,5 +1,9 @@
 package workflow.engine.state.memory;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.*;
 import java.time.Clock;
@@ -11,6 +15,7 @@ import workflow.engine.execution.TaskSkipType;
 import workflow.engine.execution.WorkflowCompletionResult;
 import workflow.engine.hash.CompiledWorkflowHasher;
 import workflow.engine.state.*;
+import workflow.engine.state.database.ExecutionStateStorageException;
 import workflow.engine.values.ImmutableValues;
 
 public class InMemoryExecutionStateManager implements ExecutionStateManager {
@@ -30,6 +35,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     private final Map<String, LinkedHashSet<String>> taskIdsPendingSuccessorProcessingByWorkflowRunId = new LinkedHashMap<>();
     private final Map<String, PriorityQueue<AttemptLeaseExpirationEntry>> attemptLeaseExpirationEntriesByWorkflowRunId = new LinkedHashMap<>();
     private final Map<String, PriorityQueue<SuccessorProcessingLeaseExpirationEntry>> successorProcessingLeaseExpirationEntriesByWorkflowRunId = new LinkedHashMap<>();
+    private final Map<String, PriorityQueue<SchedulerLeaseExpirationEntry>> schedulerLeaseExpirationEntriesByWorkflowRunId = new LinkedHashMap<>();
 
     public InMemoryExecutionStateManager(Clock clock, CompiledWorkflowHasher compiledWorkflowHasher) {
         if (clock == null) {
@@ -219,13 +225,21 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
     }
 
     @Override
-    public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId) {
+    public Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(String workflowRunId, String compiledWorkflowId, String schedulerId, Duration schedulerLeaseDuration) {
         if (workflowRunId == null || workflowRunId.isBlank()) {
             throw new IllegalStateException("Workflow run id cannot be null or blank");
         }
 
         if (compiledWorkflowId == null || compiledWorkflowId.isBlank()) {
             throw new IllegalArgumentException("Compiled workflow id cannot be null or blank");
+        }
+
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (schedulerLeaseDuration == null) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be null");
         }
 
         lock.lock();
@@ -245,7 +259,7 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             // This is technically incorrect but I think avoids problems about different workflows' task creation times being staggered around each other
             Instant creationTime = clock.instant();
 
-            MutableWorkflowRun workflowRun = new MutableWorkflowRun(workflowRunId, compiledWorkflowId, creationTime);
+            MutableWorkflowRun workflowRun = new MutableWorkflowRun(workflowRunId, compiledWorkflowId, creationTime, schedulerId, creationTime.plus(schedulerLeaseDuration));
 
             workflowRuns.put(workflowRunId, workflowRun);
 
@@ -2539,6 +2553,171 @@ public class InMemoryExecutionStateManager implements ExecutionStateManager {
             }
 
             return new ArrayList<>(workflowWakeUpTimes);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public Set<String> renewWorkflowRunLeases(String schedulerId, Duration schedulerLeaseDuration) {
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (schedulerLeaseDuration == null) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be null");
+        }
+
+        long schedulerLeaseDurationMs = schedulerLeaseDuration.toMillis();
+
+        if (schedulerLeaseDurationMs < 1) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be less than 1 millisecond");
+        }
+
+        lock.lock();
+
+        try {
+            Instant currentTime = clock.instant();
+            Instant leaseExpirationTime = currentTime.plusMillis(schedulerLeaseDurationMs);
+            Set<String> renewedWorkflowRunIds = new HashSet<>();
+
+            for (MutableWorkflowRun workflowRun : workflowRuns.values()) {
+                WorkflowRunStatus workflowRunStatus = workflowRun.getWorkflowRunStatus();
+                Instant currentLeaseExpirationTime = workflowRun.getSchedulerLeaseExpirationTime();
+
+                if ((workflowRunStatus == WorkflowRunStatus.CREATED || workflowRunStatus == WorkflowRunStatus.RUNNING)
+                        && schedulerId.equals(workflowRun.getSchedulerId())
+                        && currentLeaseExpirationTime != null
+                        && currentLeaseExpirationTime.isAfter(currentTime)) {
+                    workflowRun.setSchedulerLeaseExpirationTime(leaseExpirationTime);
+                    renewedWorkflowRunIds.add(workflowRun.getWorkflowRunId());
+                }
+            }
+
+            return renewedWorkflowRunIds;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public List<String> getLeasedWorkflowRunIds(String schedulerId) {
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        lock.lock();
+
+        try {
+            Instant currentTime = clock.instant();
+            List<String> leasedWorkflowRunIds = new ArrayList<>();
+
+            for (MutableWorkflowRun workflowRun : workflowRuns.values()) {
+                WorkflowRunStatus workflowRunStatus = workflowRun.getWorkflowRunStatus();
+                Instant schedulerLeaseExpirationTime = workflowRun.getSchedulerLeaseExpirationTime();
+
+                if ((workflowRunStatus == WorkflowRunStatus.CREATED || workflowRunStatus == WorkflowRunStatus.RUNNING)
+                        && schedulerId.equals(workflowRun.getSchedulerId())
+                        && schedulerLeaseExpirationTime != null
+                        && schedulerLeaseExpirationTime.isAfter(currentTime)) {
+                    leasedWorkflowRunIds.add(workflowRun.getWorkflowRunId());
+                }
+            }
+
+            return leasedWorkflowRunIds;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public List<String> tryClaimExpiredWorkflowRuns(String schedulerId, Duration schedulerLeaseDuration, int limit) {
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (schedulerLeaseDuration == null) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be null");
+        }
+
+        long schedulerLeaseDurationMs = schedulerLeaseDuration.toMillis();
+
+        if (schedulerLeaseDurationMs < 1) {
+            throw new IllegalArgumentException("Scheduler lease duration cannot be less than 1 millisecond");
+        }
+
+        if (limit < 1) {
+            throw new IllegalArgumentException("Expired workflow runs claim limit cannot be less than 1");
+        }
+
+        lock.lock();
+
+        try {
+            Instant currentTime = clock.instant();
+            Instant schedulerLeaseExpirationTime = currentTime.plusMillis(schedulerLeaseDurationMs);
+            List<MutableWorkflowRun> candidates = new ArrayList<>();
+
+            for (MutableWorkflowRun workflowRun : workflowRuns.values()) {
+                WorkflowRunStatus workflowRunStatus = workflowRun.getWorkflowRunStatus();
+                Instant currentLeaseExpirationTime = workflowRun.getSchedulerLeaseExpirationTime();
+
+                if ((workflowRunStatus == WorkflowRunStatus.CREATED || workflowRunStatus == WorkflowRunStatus.RUNNING)
+                        && (currentLeaseExpirationTime == null || !(currentLeaseExpirationTime.isAfter(currentTime)))) {
+                    candidates.add(workflowRun);
+                }
+            }
+
+            candidates.sort(
+                    Comparator.comparing(MutableWorkflowRun::getSchedulerLeaseExpirationTime, Comparator.nullsFirst(Comparator.naturalOrder()))
+                            .thenComparing(MutableWorkflowRun::getWorkflowRunId)
+            );
+
+            List<String> claimedWorkflowRunIds = new ArrayList<>();
+
+            for (MutableWorkflowRun workflowRun : candidates) {
+                if (claimedWorkflowRunIds.size() >= limit) {
+                    break;
+                }
+
+                workflowRun.setSchedulerId(schedulerId);
+                workflowRun.setSchedulerLeaseExpirationTime(schedulerLeaseExpirationTime);
+                workflowRun.incrementSchedulerLeaseRound();
+
+                claimedWorkflowRunIds.add(workflowRun.getWorkflowRunId());
+            }
+
+            return claimedWorkflowRunIds;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
+    public boolean leasesWorkflowRun(String workflowRunId, String schedulerId) {
+        if (workflowRunId == null || workflowRunId.isBlank()) {
+            throw new IllegalArgumentException("Workflow run id cannot be null or blank");
+        }
+
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        lock.lock();
+
+        try {
+            MutableWorkflowRun workflowRun = workflowRuns.get(workflowRunId);
+
+            if (workflowRun == null) {
+                return false;
+            }
+
+            WorkflowRunStatus workflowRunStatus = workflowRun.getWorkflowRunStatus();
+            Instant schedulerLeaseExpirationTime = workflowRun.getSchedulerLeaseExpirationTime();
+
+            return (workflowRunStatus == WorkflowRunStatus.CREATED || workflowRunStatus == WorkflowRunStatus.RUNNING)
+                    && schedulerId.equals(workflowRun.getSchedulerId())
+                    && schedulerLeaseExpirationTime != null
+                    && schedulerLeaseExpirationTime.isAfter(clock.instant());
         } finally {
             lock.unlock();
         }
