@@ -40,7 +40,9 @@ public interface ExecutionStateManager {
 
     Optional<WorkflowRunSnapshot> tryCreateWorkflowRun(
             String workflowRunId,
-            String compiledWorkflowId
+            String compiledWorkflowId,
+            String schedulerId,
+            Duration schedulerLeaseDuration
     );
 
     WorkflowRunSnapshot getWorkflowRun(
@@ -265,5 +267,25 @@ public interface ExecutionStateManager {
 
     List<Instant> getWorkflowWakeUpTimes(
             String workflowRunId
+    );
+
+    Set<String> renewWorkflowRunLeases(
+            String schedulerId,
+            Duration schedulerLeaseDuration
+    );
+
+    List<String> tryClaimExpiredWorkflowRuns(
+            String schedulerId,
+            Duration schedulerLeaseDuration,
+            int limit
+    );
+
+    List<String> getLeasedWorkflowRunIds(
+            String schedulerId
+    );
+
+    boolean leasesWorkflowRun(
+            String workflowRunId,
+            String schedulerId
     );
 }
