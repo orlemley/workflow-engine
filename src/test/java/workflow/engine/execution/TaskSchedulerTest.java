@@ -44,6 +44,8 @@ class TaskSchedulerTest {
         stateManager = mock(ExecutionStateManager.class);
         workflowWakeUpService = mock(WorkflowWakeUpService.class);
         taskDispatcher = mock(TaskDispatcher.class);
+
+        when(stateManager.leasesWorkflowRun("workflow-run-1", "scheduler-1")).thenReturn(true);
     }
 
     @Test
@@ -1245,6 +1247,25 @@ class TaskSchedulerTest {
         scheduler.advanceWorkflow("workflow-run-1");
 
         verify(stateManager).tryMarkTaskSkipped(eq("workflow-run-1"), eq("task-1"), eq(TaskSkipType.CONDITION), anyString(), eq(currentTime), eq(2L));
+    }
+
+    @Test
+    void doesNotAdvanceWorkflowWithoutSchedulerLease() {
+        TaskScheduler scheduler = createScheduler();
+
+        WorkflowRunSnapshot workflowRun = mock(WorkflowRunSnapshot.class);
+
+        when(stateManager.getWorkflowRun("workflow-run-1")).thenReturn(workflowRun);
+        when(stateManager.leasesWorkflowRun("workflow-run-1", "scheduler-1")).thenReturn(false);
+
+        WorkflowRunSnapshot returnedWorkflowRun = scheduler.advanceWorkflow("workflow-run-1");
+
+        assertSame(workflowRun, returnedWorkflowRun);
+
+        verify(stateManager).getWorkflowRun("workflow-run-1");
+        verify(stateManager).leasesWorkflowRun("workflow-run-1", "scheduler-1");
+        verifyNoMoreInteractions(stateManager);
+        verifyNoInteractions(taskDispatcher, workflowWakeUpService, conditionEvaluator, taskInputResolver);
     }
 
     private TaskScheduler createScheduler() {
