@@ -6,16 +6,15 @@ import org.springframework.stereotype.Component;
 import workflow.engine.WorkflowEngine;
 
 @Component
-public class WorkflowRecoveryStartup {
+public class WorkflowReconciliationStartup {
     private final WorkflowEngine workflowEngine;
 
-    public WorkflowRecoveryStartup(WorkflowEngine workflowEngine) {
+    public WorkflowReconciliationStartup(WorkflowEngine workflowEngine) {
         this.workflowEngine = workflowEngine;
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    public void recoverStartedWorkflows() {
-        workflowEngine.scheduleStartupWakeUps();
-        workflowEngine.advanceStartedWorkflowRuns();
+    public void startWorkflowReconciliation() {
+        workflowEngine.startWorkflowReconciliation();
     }
 }
