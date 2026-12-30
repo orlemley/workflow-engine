@@ -75,6 +75,10 @@ public class TaskScheduler {
     public WorkflowRunSnapshot advanceWorkflow(String workflowRunId) {
         WorkflowRunSnapshot initialWorkflowRun = stateManager.getWorkflowRun(workflowRunId);
 
+        if (!(stateManager.leasesWorkflowRun(workflowRunId, schedulerId))) {
+            return initialWorkflowRun;
+        }
+
         String compiledWorkflowId = initialWorkflowRun.getCompiledWorkflowId();
 
         CompiledWorkflowSnapshot compiledWorkflowSnapshot = stateManager.getCompiledWorkflow(compiledWorkflowId);

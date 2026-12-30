@@ -1,12 +1,15 @@
 package workflow.engine;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
 import workflow.engine.compilation.CompiledWorkflow;
 import workflow.engine.compilation.WorkflowCompiler;
+import workflow.engine.execution.TaskScheduler;
 import workflow.engine.execution.WorkflowAdvanceDispatcher;
+import workflow.engine.execution.WorkflowReconciliationService;
 import workflow.engine.execution.WorkflowWakeUpService;
 import workflow.engine.state.*;
 import workflow.engine.workflow.WorkflowDefinition;
@@ -16,10 +19,13 @@ public class WorkflowEngine implements AutoCloseable {
     private final ExecutionStateManager stateManager;
     private final WorkflowAdvanceDispatcher workflowAdvanceDispatcher;
     private final WorkflowWakeUpService workflowWakeUpService;
+    private final WorkflowReconciliationService workflowReconciliationService;
     private final WorkflowEngineCloseables closeables;
     private final Clock clock;
+    private final String schedulerId;
+    private final Duration schedulerDuration;
 
-    public WorkflowEngine(WorkflowCompiler workflowCompiler, ExecutionStateManager stateManager, WorkflowAdvanceDispatcher workflowAdvanceDispatcher, WorkflowWakeUpService workflowWakeUpService, WorkflowEngineCloseables closeables, Clock clock) {
+    public WorkflowEngine(WorkflowCompiler workflowCompiler, ExecutionStateManager stateManager, WorkflowAdvanceDispatcher workflowAdvanceDispatcher, WorkflowWakeUpService workflowWakeUpService, WorkflowReconciliationService workflowReconciliationService, WorkflowEngineCloseables closeables, Clock clock, String schedulerId, Duration schedulerDuration) {
         if (workflowCompiler == null) {
             throw new IllegalArgumentException("Workflow compiler cannot be null");
         }
@@ -36,6 +42,10 @@ public class WorkflowEngine implements AutoCloseable {
             throw new IllegalArgumentException("Workflow wake up service cannot be null");
         }
 
+        if (workflowReconciliationService == null) {
+            throw new IllegalArgumentException("Workflow reconciliation service cannot be null");
+        }
+
         if (closeables == null) {
             throw new IllegalArgumentException("Workflow engine closeables cannot be null");
         }
@@ -44,12 +54,23 @@ public class WorkflowEngine implements AutoCloseable {
             throw new IllegalArgumentException("Clock cannot be null");
         }
 
+        if (schedulerId == null || schedulerId.isBlank()) {
+            throw new IllegalArgumentException("Scheduler id cannot be null or blank");
+        }
+
+        if (schedulerDuration == null) {
+            throw new IllegalArgumentException("Scheduler duration cannot be null");
+        }
+
         this.workflowCompiler = workflowCompiler;
         this.stateManager = stateManager;
         this.workflowAdvanceDispatcher = workflowAdvanceDispatcher;
         this.workflowWakeUpService = workflowWakeUpService;
+        this.workflowReconciliationService = workflowReconciliationService;
         this.closeables = closeables;
         this.clock = clock;
+        this.schedulerId = schedulerId;
+        this.schedulerDuration = schedulerDuration;
     }
 
     public CompiledWorkflowSnapshot compileAndStoreWorkflow(WorkflowDefinition workflowDefinition, String workflowName) {
@@ -84,7 +105,7 @@ public class WorkflowEngine implements AutoCloseable {
     public String submitStoredCompiledWorkflow(String compiledWorkflowId) {
         String workflowRunId = UUID.randomUUID().toString();
 
-        Optional<WorkflowRunSnapshot> optionalCreatedWorkflowRun = stateManager.tryCreateWorkflowRun(workflowRunId, compiledWorkflowId);
+        Optional<WorkflowRunSnapshot> optionalCreatedWorkflowRun = stateManager.tryCreateWorkflowRun(workflowRunId, compiledWorkflowId, schedulerId, schedulerDuration);
 
         if (optionalCreatedWorkflowRun.isEmpty()) {
             throw new IllegalStateException("Failed to create workflow run");
@@ -180,6 +201,10 @@ public class WorkflowEngine implements AutoCloseable {
         for (String workflowRunId : startedWorkflowRunIds) {
             workflowAdvanceDispatcher.requestAdvance(workflowRunId);
         }
+    }
+
+    public void startWorkflowReconciliation() {
+        workflowReconciliationService.startReconciliation();
     }
 
     @Override
