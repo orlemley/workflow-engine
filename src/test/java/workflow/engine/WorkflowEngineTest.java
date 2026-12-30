@@ -8,6 +8,7 @@ import workflow.engine.execution.AttemptHeartbeatService;
 import workflow.engine.execution.TaskDispatcher;
 import workflow.engine.execution.WorkflowAdvanceDispatcher;
 import workflow.engine.execution.WorkflowWakeUpService;
+import workflow.engine.execution.WorkflowReconciliationService;
 import workflow.engine.state.CompiledWorkflowSnapshot;
 import workflow.engine.state.ExecutionStateManager;
 import workflow.engine.state.WorkflowRunSnapshot;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -45,8 +47,9 @@ class WorkflowEngineTest {
         attemptHeartbeatService = mock(AttemptHeartbeatService.class);
         scheduledExecutorService = mock(ScheduledExecutorService.class);
         clock = mock(Clock.class);
-        WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutorService);
-        workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, workflowWakeUpService, closeables, clock);
+        WorkflowReconciliationService workflowReconciliationService = mock(WorkflowReconciliationService.class);
+        WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(workflowAdvanceDispatcher, taskDispatcher, scheduledExecutorService, workflowReconciliationService);
+        workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, workflowAdvanceDispatcher, workflowWakeUpService, workflowReconciliationService, closeables, clock, "scheduler-1", Duration.ofMinutes(3));
     }
 
     @Test
@@ -75,7 +78,7 @@ class WorkflowEngineTest {
         when(compiledWorkflow.getId()).thenReturn("workflow-1");
         when(stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
         when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(workflowRun));
 
         workflowEngine.submitWorkflow(workflowDefinition);
 
@@ -92,7 +95,7 @@ class WorkflowEngineTest {
         when(compiledWorkflow.getId()).thenReturn("workflow-1");
         when(stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
         when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(workflowRun));
 
         workflowEngine.submitCompiledWorkflow(compiledWorkflow);
 
@@ -108,11 +111,11 @@ class WorkflowEngineTest {
         when(compiledWorkflow.getId()).thenReturn("workflow-1");
         when(stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
         when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(workflowRun));
 
         String workflowRunId = workflowEngine.submitCompiledWorkflow(compiledWorkflow);
 
-        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1");
+        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1", "scheduler-1", Duration.ofMinutes(3));
     }
 
     @Test
@@ -124,7 +127,7 @@ class WorkflowEngineTest {
         when(compiledWorkflow.getId()).thenReturn("workflow-1");
         when(stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
         when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(workflowRun));
 
         String workflowRunId = workflowEngine.submitCompiledWorkflow(compiledWorkflow);
 
@@ -140,14 +143,14 @@ class WorkflowEngineTest {
         when(compiledWorkflow.getId()).thenReturn("workflow-1");
         when(stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
         when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(workflowRun));
 
         String workflowRunId = workflowEngine.submitCompiledWorkflow(compiledWorkflow);
 
         assertNotNull(workflowRunId);
         assertFalse(workflowRunId.isBlank());
 
-        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1");
+        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1", "scheduler-1", Duration.ofMinutes(3));
         verify(workflowAdvanceDispatcher).requestAdvance(workflowRunId);
     }
 
@@ -160,7 +163,7 @@ class WorkflowEngineTest {
         when(compiledWorkflow.getId()).thenReturn("workflow-1");
         when(stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
         when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(workflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(workflowRun));
 
         workflowEngine.submitCompiledWorkflow(compiledWorkflow);
 
@@ -189,7 +192,7 @@ class WorkflowEngineTest {
         when(compiledWorkflow.getId()).thenReturn("workflow-1");
         when(stateManager.storeCompiledWorkflow("workflow-1", null, compiledWorkflow)).thenReturn(compiledWorkflowSnapshot);
         when(compiledWorkflowSnapshot.getCompiledWorkflowId()).thenReturn("compiled-workflow-1");
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.empty());
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.empty());
 
         assertThrows(IllegalStateException.class, () -> workflowEngine.submitCompiledWorkflow(compiledWorkflow));
 
@@ -200,18 +203,18 @@ class WorkflowEngineTest {
     void submitStoredCompiledWorkflowCreatesRun() {
         WorkflowRunSnapshot createdWorkflowRun = mock(WorkflowRunSnapshot.class);
 
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(createdWorkflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(createdWorkflowRun));
 
         String workflowRunId = workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1");
 
-        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1");
+        verify(stateManager).tryCreateWorkflowRun(workflowRunId, "compiled-workflow-1", "scheduler-1", Duration.ofMinutes(3));
     }
 
     @Test
     void submitStoredCompiledWorkflowRequestsInitialAdvance() {
         WorkflowRunSnapshot createdWorkflowRun = mock(WorkflowRunSnapshot.class);
 
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(createdWorkflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(createdWorkflowRun));
 
         String workflowRunId = workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1");
 
@@ -220,7 +223,7 @@ class WorkflowEngineTest {
 
     @Test
     void submitStoredCompiledWorkflowFailsWhenRunCannotBeCreated() {
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.empty());
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.empty());
 
         IllegalStateException exception = assertThrows(IllegalStateException.class, () -> workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1"));
 
@@ -233,7 +236,7 @@ class WorkflowEngineTest {
     void submitStoredCompiledWorkflowDoesNotStoreOrCompileWorkflow() {
         WorkflowRunSnapshot createdWorkflowRun = mock(WorkflowRunSnapshot.class);
 
-        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"))).thenReturn(Optional.of(createdWorkflowRun));
+        when(stateManager.tryCreateWorkflowRun(anyString(), eq("compiled-workflow-1"), eq("scheduler-1"), eq(Duration.ofMinutes(3)))).thenReturn(Optional.of(createdWorkflowRun));
 
         workflowEngine.submitStoredCompiledWorkflow("compiled-workflow-1");
 

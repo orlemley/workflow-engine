@@ -527,6 +527,8 @@ class WorkflowEngineIntegrationTest {
 
         ExecutionStateManager stateManager = new InMemoryExecutionStateManager(clock, new CompiledWorkflowHasher());
 
+        String schedulerId = "scheduler-1";
+
         ControllableScheduledExecutor scheduledExecutor = new ControllableScheduledExecutor(clock);
 
         WorkflowWakeUpService workflowWakeUpService = new WorkflowWakeUpService(scheduledExecutor, clock);
@@ -543,7 +545,9 @@ class WorkflowEngineIntegrationTest {
         ControllableExecutor taskDispatcherExecutor = new ControllableExecutor();
 
         TaskDispatcher taskDispatcher = new TaskDispatcher(taskDispatcherExecutor, taskWorker, 4);
-        TaskScheduler taskScheduler = new TaskScheduler(clock, "scheduler-1", new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20), 3), new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new ConditionEvaluator(), new TaskInputResolver(new TaskOutputProvider(stateManager)), stateManager, workflowWakeUpService, taskDispatcher);
+        Duration schedulerLeaseDuration = Duration.ofMinutes(3);
+
+        TaskScheduler taskScheduler = new TaskScheduler(clock, schedulerId, new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20), 3), new FixedDurationTaskLeasePolicy(Duration.ofSeconds(60), Duration.ofSeconds(20)), new ConditionEvaluator(), new TaskInputResolver(new TaskOutputProvider(stateManager)), stateManager, workflowWakeUpService, taskDispatcher);
 
         ControllableExecutor advanceExecutor = new ControllableExecutor();
 
@@ -552,9 +556,13 @@ class WorkflowEngineIntegrationTest {
         workflowWakeUpService.setWorkflowAdvanceDispatcher(advanceDispatcher);
         taskDispatcher.setWorkflowAdvanceDispatcher(advanceDispatcher);
 
-        WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(advanceDispatcher, taskDispatcher, scheduledExecutor);
+        ControllableScheduledExecutor reconciliationExecutorService = new ControllableScheduledExecutor(clock);
 
-        WorkflowEngine workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, advanceDispatcher, workflowWakeUpService, closeables, clock);
+        WorkflowReconciliationService workflowReconciliationService = new WorkflowReconciliationService(schedulerId, schedulerLeaseDuration, stateManager, advanceDispatcher, workflowWakeUpService, reconciliationExecutorService);
+
+        WorkflowEngineCloseables closeables = new WorkflowEngineCloseables(advanceDispatcher, taskDispatcher, scheduledExecutor, workflowReconciliationService);
+
+        WorkflowEngine workflowEngine = new WorkflowEngine(workflowCompiler, stateManager, advanceDispatcher, workflowWakeUpService, workflowReconciliationService, closeables, clock, schedulerId, schedulerLeaseDuration);
 
         return new WorkflowEngineTestContext(clock, stateManager, workflowEngine, taskDispatcherExecutor, advanceExecutor, scheduledExecutor);
     }
