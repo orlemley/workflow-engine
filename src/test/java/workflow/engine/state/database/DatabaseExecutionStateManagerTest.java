@@ -20,14 +20,17 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.postgresql.core.Oid.UUID;
 
 @Testcontainers
 class DatabaseExecutionStateManagerTest extends ExecutionStateManagerTest {
@@ -104,14 +107,14 @@ class DatabaseExecutionStateManagerTest extends ExecutionStateManagerTest {
                     executor,
                     ready,
                     start,
-                    () -> stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflowId)
+                    () -> stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflowId, "scheduler-1", Duration.ofMinutes(3))
             );
 
             Future<Optional<WorkflowRunSnapshot>> secondFuture = submitAtBarrier(
                     executor,
                     ready,
                     start,
-                    () -> stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflowId)
+                    () -> stateManager.tryCreateWorkflowRun("368a79fc-23bf-4819-96af-f74590ebee7e", compiledWorkflowId, "scheduler-1", Duration.ofMinutes(3))
             );
 
             ready.await();
@@ -339,9 +342,60 @@ class DatabaseExecutionStateManagerTest extends ExecutionStateManagerTest {
         }
     }
 
+    @Test
+    void claimsUnleasedWorkflowRun() throws SQLException {
+        ExecutionStateManager stateManager = createStateManager(mutableClock);
+
+        WorkflowRunSnapshot workflowRun = createLeasedWorkflowRun(stateManager, "scheduler-1", java.time.Duration.ofHours(1));
+
+        String sql = """
+            UPDATE workflow_runs
+            SET
+                scheduler_id = NULL,
+                scheduler_lease_expiration_time = NULL
+            WHERE workflow_run_id = ?
+            """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                java.sql.PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, java.util.UUID.fromString(workflowRun.getWorkflowRunId()));
+
+            assertEquals(1, statement.executeUpdate());
+        }
+
+        List<String> claimedWorkflowRunIds = stateManager.tryClaimExpiredWorkflowRuns("scheduler-2", java.time.Duration.ofHours(1), 25);
+
+        WorkflowRunSnapshot claimedWorkflowRun = stateManager.getWorkflowRun(workflowRun.getWorkflowRunId());
+
+        assertEquals(List.of(workflowRun.getWorkflowRunId()), claimedWorkflowRunIds);
+        assertEquals("scheduler-2", claimedWorkflowRun.getSchedulerId());
+        assertEquals(workflowRun.getSchedulerLeaseRound() + 1, claimedWorkflowRun.getSchedulerLeaseRound());
+        assertTrue(stateManager.leasesWorkflowRun(workflowRun.getWorkflowRunId(), "scheduler-2"));
+    }
+
     @Override
     protected ExecutionStateManager createStateManager(Clock clock) {
         return new DatabaseExecutionStateManager(dataSource, objectMapper, clock, new CompiledWorkflowHasher(), compiledValueJsonConverter);
+    }
+
+    @Override
+    protected void expireSchedulerLease(ExecutionStateManager stateManager, String workflowRunId) throws SQLException {
+        String sql = """
+            UPDATE workflow_runs
+            SET scheduler_lease_expiration_time = clock_timestamp() - INTERVAL '1 second'
+            WHERE workflow_run_id = ?
+            """;
+
+        try (
+                Connection connection = dataSource.getConnection();
+                java.sql.PreparedStatement statement = connection.prepareStatement(sql)
+        ) {
+            statement.setObject(1, java.util.UUID.fromString(workflowRunId));
+
+            assertEquals(1, statement.executeUpdate());
+        }
     }
 
     private <T> Future<T> submitAtBarrier(
