@@ -1,19 +1,26 @@
 package workflow.web.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import workflow.engine.WorkflowEngine;
 import workflow.engine.WorkflowEngineBuilder;
+import workflow.engine.compilation.ValueCompiler;
 import workflow.engine.hash.CompiledWorkflowHasher;
 import workflow.engine.state.ExecutionStateManager;
 import workflow.engine.state.database.CompiledValueJsonConverter;
 import workflow.engine.state.database.DatabaseExecutionStateManager;
 import workflow.engine.task.TaskRegistry;
 import workflow.engine.task.TaskRegistryBuilder;
+import workflow.engine.task.TaskType;
 import workflow.engine.task.TaskTypeRegistration;
 import workflow.engine.task.tasks.DefaultTaskRegistryCreator;
+import workflow.engine.task.tasks.httprequest.*;
+import workflow.web.mappers.HttpTaskPolicyMapper;
 import workflow.web.persistence.authorization.AuthorizationRepository;
 import workflow.web.persistence.authorization.DatabaseAuthorizationRepository;
 import workflow.web.persistence.space.DatabaseSpaceRepository;
@@ -30,14 +37,14 @@ import java.time.Clock;
 public class WorkflowEngineConfiguration {
     @Bean
     @Profile("desktop")
-    public TaskRegistry desktopTaskRegistry() {
-        return (new DefaultTaskRegistryCreator()).createRegistry();
+    public TaskRegistry desktopTaskRegistry(CloseableHttpClient httpClient, HttpTaskPolicyEnforcer httpTaskPolicyEnforcer) {
+        return (new DefaultTaskRegistryCreator()).createRegistry(httpClient, httpTaskPolicyEnforcer);
     }
 
     @Bean
     @Profile("server")
-    public TaskRegistry serverTaskRegistry() {
-        TaskRegistry defaultTaskRegistry = new DefaultTaskRegistryCreator().createRegistry();
+    public TaskRegistry serverTaskRegistry(CloseableHttpClient httpClient, HttpTaskPolicyEnforcer httpTaskPolicyEnforcer) {
+        TaskRegistry defaultTaskRegistry = new DefaultTaskRegistryCreator().createRegistry(httpClient, httpTaskPolicyEnforcer);
 
         TaskRegistryBuilder taskRegistryBuilder = new TaskRegistryBuilder();
 

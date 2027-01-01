@@ -1,6 +1,9 @@
 package workflow.engine.task.tasks;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import workflow.engine.compilation.ValueCompiler;
 import workflow.engine.execution.DefaultTaskFailureClassifier;
 import workflow.engine.task.TaskRegistry;
@@ -25,7 +28,70 @@ public class DefaultTaskRegistryCreator {
         return taskRegistryBuilder.buildTaskRegistry();
     }
 
+    public TaskRegistry createRegistry(CloseableHttpClient httpClient, HttpTaskPolicyEnforcer httpTaskPolicyEnforcer) {
+        TaskRegistryBuilder taskRegistryBuilder = new TaskRegistryBuilder();
+
+        registerNonManagedInto(taskRegistryBuilder);
+
+        taskRegistryBuilder.register(
+                new TaskTypeRegistration<HttpRequestTaskInput, HttpRequestTaskOutput>(
+                        new TaskType("http.request", 1),
+                        HttpRequestTaskSchema.getInputSchema(),
+                        HttpRequestTaskSchema.getOutputSchema(),
+                        new HttpRequestTaskInputCompiler(HttpRequestTaskSchema.getInputSchema(), new ValueCompiler()),
+                        new HttpRequestTaskInputMapper(),
+                        new HttpRequestTaskOutputMapper(),
+                        new HttpRequestTaskAttemptExecutor(httpClient, httpTaskPolicyEnforcer),
+                        new HttpRequestTaskFailureClassifier()
+                )
+        );
+
+        return taskRegistryBuilder.buildTaskRegistry();
+    }
+
+    public TaskRegistry createRegistryWithoutManagedDependencies() {
+        TaskRegistryBuilder taskRegistryBuilder = new TaskRegistryBuilder();
+
+        taskRegistryBuilder = registerNonManagedInto(taskRegistryBuilder);
+
+        return taskRegistryBuilder.buildTaskRegistry();
+    }
+
     public TaskRegistryBuilder registerInto(TaskRegistryBuilder taskRegistryBuilder) {
+        registerNonManagedInto(taskRegistryBuilder);
+
+        // Task policy enforcer shared between two arguments passed to the HttpRequestTaskAttemptExecutor
+        HttpTaskPolicyEnforcer httpTaskPolicyEnforcer = new HttpTaskPolicyEnforcer(HttpTaskPolicy.unrestricted());
+
+        taskRegistryBuilder.register(
+                new TaskTypeRegistration<HttpRequestTaskInput, HttpRequestTaskOutput>(
+                        new TaskType("http.request", 1),
+                        HttpRequestTaskSchema.getInputSchema(),
+                        HttpRequestTaskSchema.getOutputSchema(),
+                        new HttpRequestTaskInputCompiler(HttpRequestTaskSchema.getInputSchema(), new ValueCompiler()),
+                        new HttpRequestTaskInputMapper(),
+                        new HttpRequestTaskOutputMapper(),
+                        new HttpRequestTaskAttemptExecutor(
+                            HttpClients.custom()
+                                    .setConnectionManager(
+                                            PoolingHttpClientConnectionManagerBuilder.create()
+                                            .setDnsResolver(new HttpTaskDnsResolver(httpTaskPolicyEnforcer))
+                                            .build()
+                                    )
+                                    .disableRedirectHandling()
+                                    .disableAutomaticRetries()
+                                    .disableCookieManagement()
+                                    .build(),
+                                httpTaskPolicyEnforcer
+                        ),
+                        new HttpRequestTaskFailureClassifier()
+                )
+        );
+
+        return taskRegistryBuilder;
+    }
+
+    public TaskRegistryBuilder registerNonManagedInto(TaskRegistryBuilder taskRegistryBuilder) {
         taskRegistryBuilder.register(
                 new TaskTypeRegistration<PrintMessageTaskInput, PrintMessageTaskOutput>(
                         new TaskType("print.message", 1),
@@ -62,19 +128,6 @@ public class DefaultTaskRegistryCreator {
                         new WriteFileTaskOutputMapper(),
                         new WriteFileTaskAttemptExecutor(),
                         new WriteFileTaskFailureClassifier()
-                )
-        );
-
-        taskRegistryBuilder.register(
-                new TaskTypeRegistration<HttpRequestTaskInput, HttpRequestTaskOutput>(
-                        new TaskType("http.request", 1),
-                        HttpRequestTaskSchema.getInputSchema(),
-                        HttpRequestTaskSchema.getOutputSchema(),
-                        new HttpRequestTaskInputCompiler(HttpRequestTaskSchema.getInputSchema(), new ValueCompiler()),
-                        new HttpRequestTaskInputMapper(),
-                        new HttpRequestTaskOutputMapper(),
-                        new HttpRequestTaskAttemptExecutor(HttpClient.newHttpClient()),
-                        new HttpRequestTaskFailureClassifier()
                 )
         );
 
