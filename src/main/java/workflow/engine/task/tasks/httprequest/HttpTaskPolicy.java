@@ -45,16 +45,32 @@ public class HttpTaskPolicy {
         return new HttpTaskPolicy(HttpAccessMode.UNRESTRICTED, Set.of());
     }
 
+    public static HttpTaskPolicy unrestricted(Set<String> blockedNetworkRanges) {
+        return new HttpTaskPolicy(HttpAccessMode.UNRESTRICTED, Set.of(), blockedNetworkRanges);
+    }
+
     public static HttpTaskPolicy publicWebAndAllowList(Set<HttpAllowedDestination> httpAllowedDestinations) {
         return new HttpTaskPolicy(HttpAccessMode.PUBLIC_WEB_AND_ALLOWLIST, httpAllowedDestinations);
+    }
+
+    public static HttpTaskPolicy publicWebAndAllowList(Set<HttpAllowedDestination> httpAllowedDestinations, Set<String> blockedNetworkRanges) {
+        return new HttpTaskPolicy(HttpAccessMode.PUBLIC_WEB_AND_ALLOWLIST, httpAllowedDestinations, blockedNetworkRanges);
     }
 
     public static HttpTaskPolicy publicWeb() {
         return new HttpTaskPolicy(HttpAccessMode.PUBLIC_WEB_AND_ALLOWLIST, Set.of());
     }
 
+    public static HttpTaskPolicy publicWeb(Set<String> blockedNetworkRanges) {
+        return new HttpTaskPolicy(HttpAccessMode.PUBLIC_WEB_AND_ALLOWLIST, Set.of(), blockedNetworkRanges);
+    }
+
     public static HttpTaskPolicy allowList(Set<HttpAllowedDestination> httpAllowedDestinations) {
         return new HttpTaskPolicy(HttpAccessMode.ALLOWLIST_ONLY, httpAllowedDestinations);
+    }
+
+    public static HttpTaskPolicy allowList(Set<HttpAllowedDestination> httpAllowedDestinations, Set<String> blockedNetworkRanges) {
+        return new HttpTaskPolicy(HttpAccessMode.ALLOWLIST_ONLY, httpAllowedDestinations, blockedNetworkRanges);
     }
 
     public static HttpTaskPolicy disabled() {
