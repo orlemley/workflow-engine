@@ -21,3 +21,30 @@ spring.security.oauth2.client.provider.sso.issuer-uri=https://EXAMPLE_ISSUER
 
 # Register this callback URL with the identity provider:
 # https://EXAMPLE_APPLICATION_HOSTNAME/login/oauth2/code/sso
+
+# Http task configuration
+
+# UNRESTRICTED, PUBLIC_WEB_AND_ALLOWLIST, ALLOWLIST_ONLY, DISABLED
+workflow.http.mode=PUBLIC_WEB_AND_ALLOWLIST
+
+# Optional internal destinations.
+# Each hostname has its own allowed origins and optional IP ranges.
+# workflow.http.allowed-destinations[0].host=internal.company.com
+# workflow.http.allowed-destinations[0].origins[0].scheme=https
+# workflow.http.allowed-destinations[0].origins[0].port=443
+# workflow.http.allowed-destinations[0].allowed-network-ranges[0]=10.20.0.0/16
+
+# Additional origin for the same hostname.
+# workflow.http.allowed-destinations[0].origins[1].scheme=https
+# workflow.http.allowed-destinations[0].origins[1].port=8443
+
+# Another hostname, without an IP range restriction.
+# Its resolved addresses can be public or private.
+# workflow.http.allowed-destinations[1].host=reports.company.com
+# workflow.http.allowed-destinations[1].origins[0].scheme=https
+# workflow.http.allowed-destinations[1].origins[0].port=443
+
+# Optional blocked IP addresses or CIDR ranges.
+# These take priority over public access and allowed destinations.
+# workflow.http.blocked-network-ranges[0]=169.254.169.254/32
+# workflow.http.blocked-network-ranges[1]=10.20.5.0/24
